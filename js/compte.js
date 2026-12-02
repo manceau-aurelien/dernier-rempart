@@ -22,6 +22,13 @@ const Compte = (() => {
   const lireSync = () => { try { return JSON.parse(localStorage.getItem(SYNC_KEY)) || {}; } catch (e) { return {}; } };
   const ecrireSync = o => { try { localStorage.setItem(SYNC_KEY, JSON.stringify(o)); } catch (e) { /* stockage indisponible */ } };
 
+  // total des âmes gagnées dans toutes les parties d'une sauvegarde (pour comparer deux copies)
+  function progres(paquet) {
+    let n = 0;
+    try { for (const k in paquet.data) if (/^dernier-rempart-save-v1/.test(k)) { const d = JSON.parse(paquet.data[k]); n += (d.totals && d.totals.souls) || d.souls || 0; } } catch (e) { /* copie abîmée */ }
+    return n;
+  }
+
   function pret() { if (surPret) { const f = surPret; surPret = null; f(); } }
 
   /* ---------- démarrage ---------- */
@@ -86,6 +93,11 @@ const Compte = (() => {
         // première fois en ligne : on envoie la progression locale, si elle est à ce joueur (ou à personne)
         if (sync.owner && !memeJoueur) Save.resetAll();
         ecrireSync({ owner: user.id, syncedAt: null, dirty: true });
+        await envoyerMaintenant();
+      } else if (!sync.owner && progres(SaveGuard.export()) > progres(row.data)) {
+        // progression locale jamais reliée à un compte, et plus avancée que la copie en ligne (par exemple vide,
+        // créée en ouvrant le jeu ailleurs) : on garde la plus avancée au lieu de l'écraser
+        ecrireSync({ owner: user.id, syncedAt: row.updated_at, dirty: true });
         await envoyerMaintenant();
       } else if (memeJoueur && sync.syncedAt === row.updated_at && sync.dirty) {
         await envoyerMaintenant();                       // parties jouées hors ligne depuis la dernière synchro
