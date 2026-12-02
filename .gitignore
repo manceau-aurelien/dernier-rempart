@@ -1,0 +1,6 @@
+# Seuls les fichiers du jeu partent en ligne.
+# Notes de travail et outils d'essai restent sur le PC (même règle que le site du vaisseau).
+AGENTS.md
+CAHIER-DES-CHARGES.md
+test-ia.js
+ref-autopilot-horde.js
