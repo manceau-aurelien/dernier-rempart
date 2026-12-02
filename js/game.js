@@ -13,6 +13,10 @@ const SEND_W = 1150, SEND_H = 860, BURST_W = 1070, BURST_H = 780;
 // Au-delà de ce nombre, les zombies sont envoyés par lots tournants (1 lot par état) :
 // une énorme horde ne sature plus la connexion.
 const ZOMBIES_PER_SNAP = 320, MAX_LOTS = 4;
+// Le Dernier Rempart a deux fois plus de zombies que Horde : ceux qui entourent l'invité (zone PROCHE, 380 au plus)
+// partent à chaque état ; seuls les lointains attendent leur tour par lots. Le retard d'affichage n'a donc plus
+// à grimper avec les lots (il montait à 0,225 s et l'invité voyait les zombies un quart de seconde en retard).
+const PROCHE_R = 620, PROCHES_MAX = 300, LOINTAINS_PAR_LOT = 130;
 let snapT = 0, snapN = 0, heatSendT = 0, inputT = 0, inputN = 0, actionN = 0;
 
 function resetSync() {
@@ -80,14 +84,25 @@ function netHostTick(dt) {
     const g = vueInvite(place);
     if (!g) continue;
     // seuls les zombies proches de ce que voit l'invité sont transmis
-    const zs = R.zombies, close = [];
+    const zs = R.zombies, proches = [], loin = [];
     for (let i = 0; i < zs.length; i++) {
       const z = zs[i];
-      if (!z.dead && Math.abs(z.x - g.x) < SEND_W && Math.abs(z.y - g.y) < SEND_H) close.push(z);
+      if (z.dead) continue;
+      const dx = Math.abs(z.x - g.x), dy = Math.abs(z.y - g.y);
+      if (dx >= SEND_W || dy >= SEND_H) continue;
+      z._d = dx * dx + dy * dy;
+      if (z.d.boss || z._d < PROCHE_R * PROCHE_R) proches.push(z); else loin.push(z);
     }
-    const zk = Math.min(MAX_LOTS, Math.max(1, Math.ceil(close.length / ZOMBIES_PER_SNAP)));
+    // rayon où TOUS les zombies sont envoyés à chaque état (l'invité s'en sert pour savoir qu'un zombie absent est mort)
+    let rayon = PROCHE_R;
+    if (proches.length > PROCHES_MAX) {   // énorme horde : les plus proches d'abord, le reste rejoint les lots
+      proches.sort((a, b) => (b.d.boss - a.d.boss) || a._d - b._d);
+      for (const z of proches.splice(PROCHES_MAX)) if (!z.d.boss) loin.push(z);
+      rayon = Math.sqrt(proches[proches.length - 1]._d);
+    }
+    const zk = Math.min(MAX_LOTS, Math.max(1, Math.ceil(loin.length / LOINTAINS_PAR_LOT)));
     const zp = snapN % zk;
-    const part = zk > 1 ? close.filter(z => z.d.boss || (z.id & 0xffff) % zk === zp) : close;
+    const part = zk > 1 ? proches.concat(loin.filter(z => (z.id & 0xffff) % zk === zp)) : proches.concat(loin);
     const buf = new ArrayBuffer(part.length * 9), dv = new DataView(buf);
     for (let i = 0; i < part.length; i++) {
       const z = part[i], o = i * 9;
@@ -98,7 +113,7 @@ function netHostTick(dt) {
       dv.setUint8(o + 7, clamp(Math.ceil(z.hp / z.maxHp * 255), 0, 255));
       dv.setUint8(o + 8, ((z.angle % TAU + TAU) % TAU) / TAU * 255);
     }
-    const m = Object.assign({}, commun, { z: buf, zk, zp });
+    const m = Object.assign({}, commun, { z: buf, zk, zp, pr: Math.round(rayon) });
     if (place === (R.places || {}).invocateur && R.inv) m.ih = packMain();
     if (chaleur) m.h = R.heat.buffer.slice(0);
     if (ending) Net.send(m, place); else Net.sendLatest(m, place);
@@ -191,7 +206,8 @@ function snapshotClock(ts, zk = 1) {
     net.jitter += (Math.min(0.3, variation) - net.jitter) * 0.15;
   }
   // avec des lots tournants, chaque zombie n'est revu que tous les zk états : on affiche un peu plus tard
-  net.delay = Math.max(clamp(0.075 + net.jitter * 2, 0.075, 0.16), 0.075 + (zk - 1) * SNAP_INTERVAL);
+  // les zombies proches arrivent à chaque état : seul le réseau (la gigue) règle le retard d'affichage
+  net.delay = clamp(0.075 + net.jitter * 2, 0.075, 0.16);
   net.latest = ts; net.arrival = now;
   if (net.clock === null || Math.abs(ts - net.clock) > 0.6) net.clock = ts - net.delay;
 }
@@ -308,13 +324,15 @@ function applySnapshot(m) {
     z.seen = m.n;
     list.push(z);
   }
-  const zk = m.zk || 1, zp = m.zp || 0;
+  const zk = m.zk || 1, zp = m.zp || 0, vue = viewer();
   for (const z of R.zombies) {
     if (z.seen === m.n) continue;
-    // zombie d'un autre lot : il sera mis à jour par l'un des prochains états
-    if (zk > 1 && !z.d.boss && z.id % zk !== zp) { list.push(z); continue; }
+    // zombie lointain d'un autre lot (ou qui vient de quitter la zone proche) : il sera mis à jour plus tard
+    const ax = Math.abs(z.x - vue.x), ay = Math.abs(z.y - vue.y), pr = (m.pr || 0) * 0.85;
+    const surementProche = ax * ax + ay * ay < pr * pr;
+    if (zk > 1 && !z.d.boss && !surementProche && z.id % zk !== zp) { list.push(z); continue; }
     zmap.delete(z.id);
-    if (Math.abs(z.x - me1.x) < BURST_W && Math.abs(z.y - me1.y) < BURST_H) { bloodBurst(z, true); if (z.d.boss) shake(14); }
+    if (ax < BURST_W && ay < BURST_H) { bloodBurst(z, true); if (z.d.boss) shake(14); }
   }
   R.zombies = list;
   R.turrets = m.tu.map(a => ({ x: a[0], y: a[1], angle: a[2], t: a[3], max: a[4], muzzle: a[5] ? 0.05 : 0 }));
