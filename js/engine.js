@@ -40,8 +40,10 @@ const KEYMAP = {
   KeyQ: 'swap',
 };
 
+// petit écran (téléphone, en portrait comme en paysage) : interface resserrée
+const compactHud = () => VW < 700 || VH < 500;
 function minimapRect() {
-  const small = VW < 700, s = small ? 0.85 : 1;
+  const small = compactHud(), s = small ? 0.85 : 1;
   const ms = small ? 104 : 168;
   return { x: VW - ms - 14, y: 60 * s, s: ms };
 }
@@ -80,6 +82,8 @@ function bindInput() {
   const tstart = e => {
     Sfx.init();
     if (!touchMode) setTouchMode(true);
+    // l'Invocateur n'a pas de joysticks : faire glisser, pincer et toucher sont gérés par invui.js
+    if (R && R.role === 'inv') { e.preventDefault(); return; }
     for (const t of e.changedTouches) {
       const m = minimapRect();
       if (bigMap || (t.clientX > m.x && t.clientY > m.y && t.clientY < m.y + m.s)) { bigMap = !bigMap; continue; }
@@ -168,7 +172,7 @@ function near(x, y, r, fn) {
 
 /* ---------------- Effets locaux ---------------- */
 function particle(x, y, vx, vy, life, size, color, kind) {
-  if (R.particles.length > 1600) return;
+  if (R.particles.length > (touchMode ? 500 : 1600)) return;   // téléphone : moins de particules
   R.particles.push({ x, y, vx, vy, life, max: life, size, color, kind: kind || 'dot' });
 }
 function addText(x, y, txt, color, scale = 1, dur = 0.8) {

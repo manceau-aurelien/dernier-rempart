@@ -294,13 +294,22 @@ const UI = (() => {
         players: [{ cls: d.cls, levels: d.levels[d.cls] }, { cls: mate, levels: d.levels[mate], ai: true }], me: 0 });
     }
     buildTouchButtons();
+    pleinEcran();
     setScreen('game');
+  }
+
+  // Sur téléphone : plein écran et paysage pendant la partie (Android ; l'iPhone ne le permet pas, il garde la barre d'adresse).
+  function pleinEcran() {
+    if (!Game.touchMode || document.fullscreenElement || !document.documentElement.requestFullscreen) return;
+    document.documentElement.requestFullscreen({ navigationUI: 'hide' })
+      .then(() => window.screen.orientation && window.screen.orientation.lock && window.screen.orientation.lock('landscape').catch(() => {}))
+      .catch(() => {});
   }
 
   /* ---------------- Salon en ligne à trois ----------------
      Trois rôles : Rōnin, Soldat, Invocateur. Places : 0 = l'hôte, 1 et 2 = les invités. Un rôle sans joueur est tenu par l'IA
      (avec l'arbre de l'hôte pour ce rôle). Chaque joueur garde ses âmes et ses arbres. */
-  const NET_VERSION = 10;
+  const NET_VERSION = 11;
   const ROLES = ['samurai', 'soldier', 'invocateur'];
   const NOM_ROLE = { samurai: 'Le Rōnin', soldier: 'Le Soldat', invocateur: "L'Invocateur" };
   const coop = { role: null, place: 0, roles: null, peers: {}, status: '', busy: false };
@@ -362,11 +371,16 @@ const UI = (() => {
       d.innerHTML = '<div class="portrait ' + r + '">' + (r === 'invocateur' ? '🃏' : '') + '</div><b></b><span></span>';
       d.querySelector('b').textContent = NOM_ROLE[r];
       d.querySelector('span').textContent = nomPlace(who);
-      d.disabled = !isHost;
       if (isHost) { d.title = 'Cliquer pour donner ce rôle à un autre joueur'; d.onclick = () => { Sfx.click(); tournerRole(r); }; }
+      else if (who === 'ia') {
+        // un invité prend lui-même un rôle libre (tenu par l'IA) ; son ancien rôle revient à l'IA
+        d.classList.add('libre'); d.title = 'Prendre ce rôle';
+        d.onclick = () => { Sfx.click(); Net.send({ t: 'role', version: NET_VERSION, r }); };
+      } else d.disabled = true;
       box.appendChild(d);
     }
     $('#coop-host-ctl').hidden = !isHost;
+    $('#coop-guest-tip').hidden = isHost;
     $('#coop-share').hidden = !isHost;
     if (isHost) {
       $('#btn-coop-start').disabled = false;
@@ -399,6 +413,7 @@ const UI = (() => {
 
   function coopJoin(code) {
     Sfx.init();
+    pleinEcran();   // la partie de l'invité démarre sur un message de l'hôte : le plein écran doit être demandé ici, au toucher
     coop.busy = true; coopStatus('Connexion…');
     Net.join(code).then(() => {
       coop.busy = false; coop.role = 'guest'; coop.roles = null;
@@ -440,6 +455,7 @@ const UI = (() => {
     Game.newRun({ mode, seed: cfg.seed, startWave: cfg.startWave, players: cfg.players, me, role: role === 'invocateur' ? 'inv' : 'heros',
       invLevels: cfg.invLevels, invAI: cfg.roles.invocateur === 'ia', places: cfg.roles });
     buildTouchButtons();
+    pleinEcran();
     setScreen('game');
   }
 
@@ -463,6 +479,15 @@ const UI = (() => {
           repartir(); sendCfg();
           coopStatus(humains().length === 3 ? 'Salon complet. Lancez quand vous êtes prêts !' : 'Coéquipier connecté. Lancez quand vous êtes prêts (l\'IA tient les rôles libres).');
           if (screen === 'coop') renderCoop();
+        } else if (m.t === 'role' && coop.role === 'host') {
+          // un invité demande un rôle : accordé s'il est libre (tenu par l'IA)
+          if (ROLES.includes(m.r) && coop.roles && coop.roles[m.r] === 'ia' && humains().includes(place)) {
+            const ancien = roleDe(place);
+            coop.roles[m.r] = place;
+            if (ancien) coop.roles[ancien] = 'ia';
+            Sfx.click();
+          }
+          sendCfg(); renderCoop();
         } else if (m.t === 'cfg' && coop.role === 'guest') {
           coop.roles = m.roles; coop.place = m.place; coop.hostName = m.hostName;
           coop.peers = {}; for (const k in m.names || {}) coop.peers[k] = { here: true, name: m.names[k] };
@@ -531,7 +556,7 @@ const UI = (() => {
     const box = $('#touch-btns');
     box.innerHTML = '';
     const R = Game.R;
-    if (!R) return;
+    if (!R || R.role === 'inv') return;   // l'Invocateur n'a pas de pouvoirs de héros : ses cartes suffisent
     const me = R.players[R.me], st = me.st;
     const defs = [];
     if (me.cls === 'samurai') {
@@ -560,7 +585,7 @@ const UI = (() => {
 
   function updateTouchButtons() {
     const R = Game.R;
-    if (!R || screen !== 'game' || !Game.touchMode) return;
+    if (!R || R.role === 'inv' || screen !== 'game' || !Game.touchMode) return;
     const p = R.players[R.me], st = p.st;
     document.querySelectorAll('#touch-btns .tbtn').forEach(b => {
       const a = b.dataset.a;
@@ -665,7 +690,8 @@ const UI = (() => {
     const T = TREES[treeCls];
     const lv = Save.d.levels[treeCls];
     if (!selected || !T.byId[selected]) {
-      box.innerHTML = '<div class="hint">Touchez une compétence pour voir ses effets.<br><small>Maj + clic : acheter directement · molette : zoom · glisser : se déplacer</small></div>';
+      box.innerHTML = '<div class="hint">Touchez une compétence pour voir ses effets.<br><small>' + (Game.touchMode ? 'Glisser : se déplacer · pincer : zoom'
+        : 'Maj + clic : acheter directement · molette : zoom · glisser : se déplacer') + '</small></div>';
       return;
     }
     const n = T.byId[selected];
@@ -847,6 +873,8 @@ const UI = (() => {
       onTouchMode: on => { $('#touch').classList.toggle('show', on && screen === 'game'); document.body.classList.toggle('touch', on); },
       onMute: () => { Save.d.settings.muted = !Save.d.settings.muted; applySettings(); Save.save(); },
     };
+    // téléphone ou tablette : commandes tactiles dès le départ (sans attendre un premier toucher sur le jeu)
+    if (window.matchMedia && matchMedia('(hover: none) and (pointer: coarse)').matches) Game.setTouchMode(true);
 
     document.querySelectorAll('.class-card').forEach(c => c.addEventListener('click', () => {
       Sfx.init(); Sfx.click();
@@ -863,7 +891,9 @@ const UI = (() => {
     $('#btn-coop-copy').addEventListener('click', () => {
       const url = location.origin + location.pathname + '?join=' + Net.code;
       const done = () => { $('#btn-coop-copy').textContent = 'Lien copié ✔'; setTimeout(() => { $('#btn-coop-copy').textContent = 'Copier le lien d\'invitation'; }, 1800); };
-      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(done, () => prompt('Lien d\'invitation :', url));
+      // téléphone : la feuille de partage (SMS, WhatsApp…) ; sinon le presse-papiers
+      if (Game.touchMode && navigator.share) navigator.share({ title: 'Le Dernier Rempart', text: 'Rejoins ma partie (code ' + Net.code + ')', url }).catch(() => {});
+      else if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(done, () => prompt('Lien d\'invitation :', url));
       else prompt('Lien d\'invitation :', url);
     });
     $('#btn-coop-tree').addEventListener('click', () => { treeCls = coop.role ? myCoopCls() : Save.d.cls; selected = null; $('#scr-tree').dataset.from = 'coop'; setScreen('tree'); });

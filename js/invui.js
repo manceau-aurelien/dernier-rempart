@@ -34,10 +34,66 @@ const InvUI = (() => {
   const dire = txt => { api.msg = { txt, t: 2.4 }; Sfx.empty(); };
   const baseZoom = () => clamp(Math.sqrt(VW * VH) / 800, 0.6, 1.2);
 
+  /* ---------- au doigt : glisser = déplacer la caméra, pincer = zoom, toucher = poser la carte choisie ---------- */
+  const doigts = new Map();
+  let geste = null;
+  function doigtPose(e) {
+    if (e.pointerType !== 'touch' || !actif() || Game.paused) return;
+    doigts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (doigts.size === 1) geste = { x0: e.clientX, y0: e.clientY, cx: R.cam.x, cy: R.cam.y, bouge: false };
+    else if (doigts.size === 2) {
+      const [a, b] = [...doigts.values()];
+      geste = { pince: Math.max(20, Math.hypot(a.x - b.x, a.y - b.y)), z: R.inv.zoomMul, bouge: true };
+    }
+  }
+  function doigtBouge(e) {
+    if (!doigts.has(e.pointerId) || !geste) return;
+    doigts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (geste.pince && doigts.size >= 2) {
+      const [a, b] = [...doigts.values()];
+      R.inv.zoomMul = clamp(geste.z * Math.hypot(a.x - b.x, a.y - b.y) / geste.pince, 0.5, 1.7);
+      zoom = baseZoom() * R.inv.zoomMul;
+      return;
+    }
+    if (geste.pince) return;
+    const dx = e.clientX - geste.x0, dy = e.clientY - geste.y0;
+    if (!geste.bouge && Math.hypot(dx, dy) > 10) geste.bouge = true;
+    if (geste.bouge) aller(geste.cx - dx / zoom, geste.cy - dy / zoom);
+  }
+  function doigtLeve(e) {
+    if (!doigts.has(e.pointerId)) return;
+    doigts.delete(e.pointerId);
+    if (doigts.size === 1) {   // fin du pincement : le doigt restant reprend le déplacement
+      const [d] = [...doigts.values()];
+      geste = { x0: d.x, y0: d.y, cx: R.cam.x, cy: R.cam.y, bouge: true };
+    } else if (doigts.size === 0) {
+      if (geste && !geste.bouge && e.type === 'pointerup' && actif()) toucher(e.clientX, e.clientY);
+      geste = null;
+    }
+  }
+
+  // clic de souris ou toucher bref sur le terrain : mini-carte, grande carte, ou poser la carte choisie
+  function toucher(x, y) {
+    const m = minimapRect();
+    if (bigMap) {
+      const ms = Math.min(VW, VH) * 0.82, mx = (VW - ms) / 2, my = (VH - ms) / 2;
+      if (x > mx && x < mx + ms && y > my && y < my + ms) aller((x - mx) / ms * WORLD, (y - my) / ms * WORLD);
+      bigMap = false;
+      return;
+    }
+    if (x > m.x && x < m.x + m.s && y > m.y && y < m.y + m.s) { aller((x - m.x) / m.s * WORLD, (y - m.y) / m.s * WORLD); return; }
+    if (sel) { const w = monde(x, y); poser(sel, w.x, w.y); }
+  }
+
   function init() {
     box = $('#inv-ui'); hand = $('#inv-hand'); trash = $('#inv-trash');
+    canvas.addEventListener('pointerdown', doigtPose);
+    window.addEventListener('pointerup', doigtLeve);
+    window.addEventListener('pointercancel', doigtLeve);
+    $('#inv-cible').addEventListener('click', () => { if (actif()) { recentrer(); Sfx.click(); } });
     window.addEventListener('pointermove', e => {
       ptr.x = e.clientX; ptr.y = e.clientY; ptr.surJeu = e.target === canvas;
+      doigtBouge(e);
       if (drag) bougerDrag(e);
       else if (sel && actif()) R.inv.viser = ptr.surJeu ? Object.assign({ id: sel }, monde(e.clientX, e.clientY)) : null;
     });
@@ -53,17 +109,7 @@ const InvUI = (() => {
     }, { passive: false, capture: true });
     canvas.addEventListener('mousedown', e => {
       if (!actif() || Game.paused || e.button !== 0) return;
-      // mini-carte / grande carte : on y saute
-      const m = minimapRect();
-      if (bigMap) {
-        const ms = Math.min(VW, VH) * 0.82, mx = (VW - ms) / 2, my = (VH - ms) / 2;
-        if (e.clientX > mx && e.clientX < mx + ms && e.clientY > my && e.clientY < my + ms) { aller((e.clientX - mx) / ms * WORLD, (e.clientY - my) / ms * WORLD); bigMap = false; }
-        return;
-      }
-      if (e.clientX > m.x && e.clientX < m.x + m.s && e.clientY > m.y && e.clientY < m.y + m.s) {
-        aller((e.clientX - m.x) / m.s * WORLD, (e.clientY - m.y) / m.s * WORLD); return;
-      }
-      if (sel) { const w = monde(e.clientX, e.clientY); poser(sel, w.x, w.y); }
+      toucher(e.clientX, e.clientY);
     });
     requestAnimationFrame(boucle);
   }
@@ -87,7 +133,7 @@ const InvUI = (() => {
     if (keys.KeyD || keys.ArrowRight) mx += 1;
     // souris au bord de l'écran (pas en bas quand on vise la main de cartes)
     const E = 16;
-    if (ptr.surJeu && !bigMap) {
+    if (ptr.surJeu && !bigMap && !touchMode) {   // au doigt, on fait glisser le terrain à la place
       if (ptr.x < E) mx -= 1; else if (ptr.x > VW - E) mx += 1;
       if (ptr.y < E) my -= 1; else if (ptr.y > VH - E) my += 1;
     }
@@ -151,7 +197,7 @@ const InvUI = (() => {
     }
     trash.classList.toggle('vise', !!(t && t.closest && t.closest('#inv-trash')));
     drag.ghost.classList.toggle('sur-terrain', t === canvas);
-    R.inv.viser = t === canvas ? Object.assign({ id: drag.id }, monde(e.clientX, e.clientY)) : null;
+    R.inv.viser = t === canvas ? Object.assign({ id: drag.id }, monde(e.clientX, e.clientY - decalage(e))) : null;
   }
 
   function lacher(e) {
@@ -167,9 +213,12 @@ const InvUI = (() => {
       const err = fusion(d.id, +cible.dataset.id);
       if (err) dire(err);
     } else if (t && t.closest && t.closest('#inv-trash')) jeter(d.id);
-    else if (t === canvas) { const w = monde(e.clientX, e.clientY); poser(d.id, w.x, w.y); }
+    else if (t === canvas) { const w = monde(e.clientX, e.clientY - decalage(e)); poser(d.id, w.x, w.y); }
     if (sel === d.id && !R.inv.main.some(c => c.id === d.id)) sel = null;
   }
+
+  // au doigt, la carte se pose 60 px au-dessus du doigt (sinon le doigt cache l'endroit)
+  function decalage(e) { return e.pointerType === 'touch' ? 60 : 0; }
 
   function poser(id, x, y) {
     const err = invoquer(id, x, y);

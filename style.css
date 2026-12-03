@@ -30,6 +30,9 @@ button { font-family: inherit; color: inherit; }
     #0d0f0b;
 }
 .overlay { background: rgba(5, 5, 4, 0.66); align-items: center; justify-content: center; backdrop-filter: blur(2px); }
+/* écran trop petit (téléphone en paysage) : on fait défiler au lieu de couper le haut */
+.overlay { overflow-y: auto; align-items: flex-start; }
+.overlay > * { margin: auto; }
 
 /* ---------- boutons ---------- */
 .btn {
@@ -173,7 +176,7 @@ button { font-family: inherit; color: inherit; }
 #touch { display: none; position: fixed; inset: 0; pointer-events: none; z-index: 5; }
 #touch.show { display: block; }
 .tpause {
-  pointer-events: auto; position: absolute; top: 74px; left: 14px; width: 42px; height: 42px; border-radius: 50%;
+  pointer-events: auto; position: absolute; top: calc(8px + env(safe-area-inset-top)); right: calc(12px + env(safe-area-inset-right)); width: 40px; height: 40px; border-radius: 50%;
   background: rgba(0, 0, 0, 0.5); border: 1px solid rgba(255, 255, 255, 0.3); font-weight: 900; font-size: 15px;
 }
 #touch-btns {
@@ -228,6 +231,8 @@ button { font-family: inherit; color: inherit; }
 .coop-roles .role { background: rgba(255, 255, 255, 0.04); border: 1px solid var(--line); border-radius: 14px; padding: 12px; display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .coop-roles .role.me { border-color: var(--accent); }
 .coop-roles .role.wait { opacity: 0.5; }
+.coop-roles .role:not(:disabled) { cursor: pointer; }
+.coop-roles .role.libre:hover { opacity: 1; border-color: var(--accent); }
 .coop-roles .role b { font-size: 13px; color: var(--muted); font-weight: 600; }
 .coop-roles .role span { font-size: 17px; font-weight: 800; }
 .coop-host-ctl { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; justify-content: center; color: var(--muted); }
@@ -302,6 +307,9 @@ button { font-family: inherit; color: inherit; }
 #inv-trash { width: 64px; height: 64px; border-radius: 50%; background: rgba(0,0,0,.5); border: 2px solid rgba(255,255,255,.2); display: flex; align-items: center;
   justify-content: center; font-size: 28px; margin-bottom: 40px; transition: transform .12s, background .12s; }
 #inv-trash.vise { transform: scale(1.2); background: rgba(200,50,40,.6); border-color: #ff7a6a; }
+#inv-cible { width: 52px; height: 52px; border-radius: 50%; background: rgba(0,0,0,.5); border: 2px solid rgba(255,255,255,.2); display: flex; align-items: center;
+  justify-content: center; font-size: 22px; margin-bottom: 30px; cursor: pointer; }
+#inv-cible:active { transform: scale(.92); background: rgba(255,255,255,.2); }
 @media (max-height: 820px) { .inv-carte { width: 86px; height: 116px; padding: 6px 4px; } .inv-carte .ic { font-size: 28px; } .inv-carte .nm { font-size: 11px; } #inv-trash { width: 52px; height: 52px; font-size: 22px; margin-bottom: 30px; } }
 
 /* ---------- Accès au vaisseau ---------- */
@@ -317,3 +325,31 @@ button { font-family: inherit; color: inherit; }
 .compte-attente { text-align: center; padding: 18px 0; color: #e8dcc4; }
 .compte-btns { display: flex; gap: 10px; flex-wrap: wrap; }
 .compte-chip b { color: #ffd75a; }
+
+/* ---------- téléphone ---------- */
+/* paysage : écran bas */
+@media (max-height: 500px) {
+  #touch-btns { flex-direction: row-reverse; flex-wrap: wrap-reverse; width: 128px; bottom: calc(14px + env(safe-area-inset-bottom)); gap: 8px; }
+  .tbtn { width: 58px; height: 58px; }
+  .tbtn .ti { font-size: 22px; }
+  #inv-ui { bottom: calc(4px + env(safe-area-inset-bottom)); gap: 8px; }
+  #inv-hand { gap: 6px; }
+  .inv-carte { width: 70px; height: 94px; padding: 4px 3px; border-radius: 10px; }
+  .inv-carte .ic { font-size: 24px; margin-top: 2px; }
+  .inv-carte .nm { font-size: 10px; }
+  .inv-carte .rg { font-size: 11px; }
+  .inv-carte .fm { display: none; }
+  #inv-trash, #inv-cible { width: 44px; height: 44px; font-size: 19px; margin-bottom: 20px; }
+}
+/* portrait : écran étroit, six cartes au plus et deux boutons */
+@media (max-width: 600px) {
+  #inv-ui { gap: 5px; bottom: calc(6px + env(safe-area-inset-bottom)); }
+  #inv-hand { gap: 4px; }
+  .inv-carte { width: calc((100vw - 120px) / 6); min-width: 44px; height: 84px; padding: 4px 2px; border-radius: 9px; }
+  .inv-carte .ic { font-size: 22px; }
+  .inv-carte .nm { font-size: 9px; }
+  .inv-carte .rg { font-size: 9px; letter-spacing: 0; }
+  .inv-carte .fm { display: none; }
+  .inv-carte:hover { transform: none; }
+  #inv-trash, #inv-cible { width: 40px; height: 40px; font-size: 18px; margin-bottom: 18px; }
+}

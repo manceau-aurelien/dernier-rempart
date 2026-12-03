@@ -40,7 +40,7 @@ const Net = (() => {
       h.onClose && h.onClose(place);
     };
     c.on('open', () => {
-      const L = { conn: c, live: null, pingTimer: null, pingAt: null, rtt: null, lastReceive: performance.now(), skipped: 0 };
+      const L = { conn: c, live: null, pingTimer: null, pingAt: null, rtt: null, lastReceive: performance.now(), skipped: 0, route: null, tick: 0 };
       links.set(place, L);
       try {
         // Canal négocié des deux côtés : ne pas remplacer le ondatachannel de PeerJS.
@@ -57,12 +57,28 @@ const Net = (() => {
         if (performance.now() - L.lastReceive > 6000) { try { c.close(); } catch (e) { /* déjà fermé */ } lost(); return; }
         L.pingAt = performance.now();
         sendLatest({ t: '_ping', at: L.pingAt }, place);
+        if (L.tick++ % 4 === 0) lireRoute(L);
       }, 1000);
       h.onOpen && h.onOpen(place);
     });
     c.on('data', d => { const L = links.get(place); if (L && L.conn === c) receive(d, place); });
     c.on('close', lost);
     c.on('error', lost);
+  }
+
+  // Liaison directe entre les deux navigateurs, ou relayée par un serveur (TURN) quand les box bloquent
+  // le direct : le relais ajoute du retard et peut limiter le débit. Affiché à côté du ping.
+  function lireRoute(L) {
+    const pc = L.conn.peerConnection;
+    if (!pc || !pc.getStats) return;
+    pc.getStats().then(stats => {
+      let paire = null;
+      stats.forEach(s => { if (s.type === 'transport' && s.selectedCandidatePairId) paire = stats.get(s.selectedCandidatePairId); });
+      if (!paire) stats.forEach(s => { if (s.type === 'candidate-pair' && (s.selected || (s.nominated && s.state === 'succeeded'))) paire = s; });
+      if (!paire) return;
+      const loc = stats.get(paire.localCandidateId), dist = stats.get(paire.remoteCandidateId);
+      L.route = (loc && loc.candidateType === 'relay') || (dist && dist.candidateType === 'relay') ? 'relais' : 'direct';
+    }).catch(() => { /* rien */ });
   }
 
   function clearLink(place) {
@@ -215,14 +231,15 @@ const Net = (() => {
     // qualité de la liaison la plus faible
     get stats() {
       const now = performance.now();
-      let rtt = null, silentMs = 0, fast = true, skipped = 0;
+      let rtt = null, silentMs = 0, fast = true, skipped = 0, route = null;
       for (const L of links.values()) {
         if (L.rtt !== null) rtt = Math.max(rtt || 0, L.rtt);
         silentMs = Math.max(silentMs, now - L.lastReceive);
         fast = fast && !!(L.live && L.live.readyState === 'open');
         skipped += L.skipped;
+        if (L.route) route = route === 'relais' ? route : L.route;
       }
-      return { rtt, silentMs, fast, skipped, lastReceive: now - silentMs };
+      return { rtt, silentMs, fast, skipped, route, lastReceive: now - silentMs };
     },
     set handlers(v) { Object.assign(h, v); },
     get connected() { return [...links.values()].some(L => L.conn.open); },

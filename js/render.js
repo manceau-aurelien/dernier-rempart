@@ -5,9 +5,11 @@ let groundPattern = null;
 let wallSprites = null;
 let mapCv = null, mapVersion = -1;
 
+// Finesse maximale de l'image : baissée d'un cran (jusqu'à 1) quand un téléphone n'arrive plus à suivre, voir suivreImages.
+let dprMax = 2;
 function resize() {
   if (!canvas) return;
-  dpr = Math.min(2, window.devicePixelRatio || 1);
+  dpr = Math.min(dprMax, window.devicePixelRatio || 1);
   VW = Math.max(320, window.innerWidth || 800);
   VH = Math.max(240, window.innerHeight || 600);
   canvas.width = Math.round(VW * dpr);
@@ -62,6 +64,23 @@ function buildMapCanvas() {
     else if (World.roomT[t]) { g.fillStyle = '#2a251d'; g.fillRect(tx * 2, ty * 2, 2, 2); }
   }
   mapVersion = World.version;
+}
+
+// Zombies déjà tournés (64 orientations, préparées à la demande) : un seul repère pour toute la horde,
+// au lieu d'un changement de repère par zombie (c'était le plus gros coût du dessin sur téléphone).
+const N_ANG = 64;
+function spriteTourne(img, a) {
+  const k = ((Math.round(a / TAU * N_ANG) % N_ANG) + N_ANG) % N_ANG;
+  const cache = img._tourne || (img._tourne = new Array(N_ANG));
+  let c = cache[k];
+  if (!c) {
+    const d = Math.ceil(Math.hypot(img.width, img.height)) + 2;
+    c = document.createElement('canvas'); c.width = c.height = d;
+    const g = c.getContext('2d');
+    g.translate(d / 2, d / 2); g.rotate(k / N_ANG * TAU); g.drawImage(img, -img.width / 2, -img.height / 2);
+    cache[k] = c;
+  }
+  return c;
 }
 
 function render() {
@@ -192,13 +211,11 @@ function render() {
     if (z.dead || !vis(z.x, z.y, z.r * 2.5)) continue;
     const set = Sprites.zombies[z.type][z.variant];
     const img = z.flash > 0 ? set.white : set.normal;
-    const a = z.angle + Math.sin(z.wob) * 0.09, co = Math.cos(a) * S, si = Math.sin(a) * S;
-    ctx.setTransform(co, si, -si, co, OX + S * z.x, OY + S * z.y);
+    const t = spriteTourne(img, z.angle + Math.sin(z.wob) * 0.09);
     if (z.spawnFade < 1) ctx.globalAlpha = z.spawnFade;
-    ctx.drawImage(img, -img.width / 2, -img.height / 2);
+    ctx.drawImage(t, z.x - t.width / 2, z.y - t.height / 2);
     if (z.spawnFade < 1) ctx.globalAlpha = 1;
   }
-  ctx.setTransform(S, 0, 0, S, OX, OY);
   for (let i = 0; i < zs.length; i++) {
     const z = zs[i];
     if (z.dead || !(z.inStasis || z.stun > 0 || z.d.boss || z.type === 'brute') || !vis(z.x, z.y, z.r * 2.5)) continue;
@@ -710,11 +727,13 @@ function drawMap(mx, my, ms, big) {
 function drawHud() {
   if (R.role === 'inv') return drawHudInv();
   const p = me(), st = p.st;
-  const small = VW < 700;
+  const small = compactHud();
   const s = small ? 0.85 : 1;
   ctx.save();
   const bw = Math.min(260, VW * 0.38) * s;
-  const x0 = 14, y0 = 14;
+  // téléphone en portrait : le titre de la vague passe tout en haut, la colonne de gauche descend d'un cran
+  const etroit = VW < 600;
+  const x0 = 14, y0 = etroit ? 48 : 14;
   bar(x0, y0, bw, 18 * s, p.hp / p.maxHp, p.hp < p.maxHp * 0.3 ? '#ff3d3d' : '#d93b3b', 'rgba(0,0,0,0.55)', Math.ceil(p.hp) + ' / ' + Math.round(p.maxHp));
   let y = y0 + 24 * s;
   if (p.cls === 'samurai') {
@@ -754,15 +773,16 @@ function drawHud() {
 
   // vague
   ctx.textAlign = 'center';
-  ctx.font = '900 ' + Math.round(22 * s) + 'px system-ui, sans-serif';
-  ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillText('VAGUE ' + Math.max(1, R.wave), VW / 2 + 1, 33 * s + 1);
-  ctx.fillStyle = '#f2e6d0'; ctx.fillText('VAGUE ' + Math.max(1, R.wave), VW / 2, 33 * s);
-  ctx.font = '600 ' + Math.round(13 * s) + 'px system-ui, sans-serif';
+  const ty = etroit ? 21 : 33 * s, sy = etroit ? 37 : 52 * s;
+  ctx.font = '900 ' + Math.round((etroit ? 18 : 22) * s) + 'px system-ui, sans-serif';
+  ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillText('VAGUE ' + Math.max(1, R.wave), VW / 2 + 1, ty + 1);
+  ctx.fillStyle = '#f2e6d0'; ctx.fillText('VAGUE ' + Math.max(1, R.wave), VW / 2, ty);
+  ctx.font = '600 ' + Math.round((etroit ? 11 : 13) * s) + 'px system-ui, sans-serif';
   let sub;
   if (R.phase === 'break') sub = 'Prochaine vague dans ' + Math.ceil(R.breakT) + ' s';
   else sub = '🧟 ' + R.left + ' · marée suivante dans ' + Math.max(0, Math.ceil(R.waveT)) + ' s';
-  ctx.fillStyle = R.phase === 'fight' && R.waveT < 10 ? '#ff9a7a' : '#c9bfa8'; ctx.fillText(sub, VW / 2, 52 * s);
-  if (R.phase === 'fight') bar(VW / 2 - 80 * s, 58 * s, 160 * s, 5 * s, 1 - R.left / Math.max(1, R.normalTotal), '#a83232', 'rgba(0,0,0,0.5)');
+  ctx.fillStyle = R.phase === 'fight' && R.waveT < 10 ? '#ff9a7a' : '#c9bfa8'; ctx.fillText(sub, VW / 2, sy);
+  if (R.phase === 'fight') bar(VW / 2 - 80 * s, sy + 6 * s, 160 * s, 5 * s, 1 - R.left / Math.max(1, R.normalTotal), '#a83232', 'rgba(0,0,0,0.5)');
 
   // âmes
   ctx.textAlign = 'right';
@@ -789,11 +809,13 @@ function drawHud() {
     if (R.coop && Net.connected) {
       const net = Net.stats;
       ctx.font = '600 11px system-ui'; ctx.textAlign = 'right';
-      ctx.fillStyle = net.silentMs > 1500 || net.rtt > 180 ? '#ffb56a' : '#a5d5b0';
-      const label = net.silentMs > 1500 ? 'Connexion instable' : net.rtt === null ? 'Réseau…' : 'Ping ' + net.rtt + ' ms';
-      ctx.fillText(label, m.x + m.s, m.y - 7);
+      const pertes = (R.net && R.net.pertes) || 0;
+      ctx.fillStyle = net.silentMs > 1500 || net.rtt > 180 || pertes >= 8 ? '#ffb56a' : '#a5d5b0';
+      const label = net.silentMs > 1500 ? 'Connexion instable' : net.rtt === null ? 'Réseau…'
+        : 'Ping ' + net.rtt + ' ms' + (net.route ? ' · ' + net.route : '') + (pertes >= 2 ? ' · ' + pertes + ' % perdus' : '');
+      ctx.fillText(label, m.x + m.s, m.y + m.s + 16);   // sous la carte : au-dessus, il chevauchait le compteur d'âmes
     }
-    if (!touchMode && R.t < 30) { ctx.font = '600 11px system-ui'; ctx.textAlign = 'center'; ctx.fillStyle = 'rgba(220,210,190,0.8)'; ctx.fillText('Tab : grande carte', m.x + m.s / 2, m.y + m.s + 16); }
+    if (!touchMode && R.t < 30) { ctx.font = '600 11px system-ui'; ctx.textAlign = 'center'; ctx.fillStyle = 'rgba(220,210,190,0.8)'; ctx.fillText('Tab : grande carte', m.x + m.s / 2, m.y + m.s + (R.coop && Net.connected ? 32 : 16)); }
   }
 
   // enchaînement
@@ -834,16 +856,20 @@ function drawHud() {
     ctx.fillText('Votre coéquipier doit rester 3 s à côté de vous pour vous relever', VW / 2, VH * 0.6 + 26);
   }
 
-  if (R.hintT > 0 && !touchMode && !bigMap) {
+  if (R.hintT > 0 && !bigMap) {
     ctx.globalAlpha = Math.min(1, R.hintT);
-    const lines = p.cls === 'samurai'
+    const lines = touchMode
+      ? ['Pouce gauche : se déplacer · pouce droit : viser et ' + (p.cls === 'samurai' ? 'frapper' : 'tirer'),
+        'Sans le pouce droit, votre héros vise et attaque tout seul', 'Boutons à droite : pouvoirs' + (p.cls === 'soldier' ? ' · 🔄 : changer d\'arme' : '') + ' · touchez la carte pour l\'agrandir']
+      : p.cls === 'samurai'
       ? ['ZQSD / WASD : se déplacer · Tab : carte du labyrinthe', 'Souris : viser · Clic gauche : sabre (coûte du Ki)', 'Clic droit ou E : Poussée' + (st.dash ? ' · Espace : Pas du vent' : ''),
         (st.stasis ? 'F : Stase temporelle' : '') + (st.ult ? ' · R : Tempête de lames' : '')]
       : ['ZQSD / WASD : se déplacer · Tab : carte du labyrinthe', 'Souris : viser · Clic gauche : tirer · 1-6 / molette : arme', 'Les caisses de munitions sont dispersées dans le labyrinthe',
         (st.grenades ? 'Clic droit / E : grenade' : '') + (st.roll ? ' · Espace : roulade' : '') + (st.adren ? ' · F : adrénaline' : '') + (st.turret ? ' · R : tourelle' : '')];
     lines.push('Le rouge sur la carte, c\'est la horde. Les losanges violets sont des reliques.');
-    ctx.font = '600 14px system-ui, sans-serif'; ctx.textAlign = 'center';
-    const ls = lines.filter(l => l.trim()), lh = 20, bh = ls.length * lh + 16, by = VH * 0.62;
+    if (touchMode && VH > VW) lines.unshift('📱 Tournez le téléphone : en paysage, on voit plus loin');
+    ctx.font = '600 ' + (small ? 12 : 14) + 'px system-ui, sans-serif'; ctx.textAlign = 'center';
+    const ls = lines.filter(l => l.trim()), lh = small ? 17 : 20, bh = ls.length * lh + 16, by = small ? VH * 0.56 : VH * 0.62;
     const wd = Math.min(560, VW - 20);
     ctx.fillStyle = 'rgba(0,0,0,0.55)'; rr(VW / 2 - wd / 2, by, wd, bh, 10); ctx.fill();
     ctx.fillStyle = '#e8dcc4';
@@ -948,10 +974,10 @@ function drawSlots(s) {
 
 /* ---------------- Interface de l'Invocateur (les cartes sont en HTML, voir invui.js) ---------------- */
 function drawHudInv() {
-  const I = R.inv, small = VW < 700, s = small ? 0.85 : 1;
+  const I = R.inv, small = compactHud(), s = small ? 0.85 : 1;
   ctx.save();
-  const x0 = 14, bw = Math.min(240, VW * 0.34) * s;
-  let y = 14;
+  const x0 = 14, bw = Math.min(240, VW * 0.34) * s, etroit = VW < 600;
+  let y = etroit ? 46 : 14;
   // les deux héros à protéger
   for (const q of R.players) {
     if (q.gone) continue;
@@ -978,16 +1004,17 @@ function drawHudInv() {
 
   // vague
   ctx.textAlign = 'center';
-  ctx.font = '900 ' + Math.round(22 * s) + 'px system-ui, sans-serif';
-  ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillText('VAGUE ' + Math.max(1, R.wave) + ' / ' + MAX_WAVES, VW / 2 + 1, 33 * s + 1);
-  ctx.fillStyle = '#f2e6d0'; ctx.fillText('VAGUE ' + Math.max(1, R.wave) + ' / ' + MAX_WAVES, VW / 2, 33 * s);
-  ctx.font = '600 ' + Math.round(13 * s) + 'px system-ui, sans-serif';
+  const ty = etroit ? 21 : 33 * s, sy = etroit ? 37 : 52 * s;
+  ctx.font = '900 ' + Math.round((etroit ? 18 : 22) * s) + 'px system-ui, sans-serif';
+  ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillText('VAGUE ' + Math.max(1, R.wave) + ' / ' + MAX_WAVES, VW / 2 + 1, ty + 1);
+  ctx.fillStyle = '#f2e6d0'; ctx.fillText('VAGUE ' + Math.max(1, R.wave) + ' / ' + MAX_WAVES, VW / 2, ty);
+  ctx.font = '600 ' + Math.round((etroit ? 11 : 13) * s) + 'px system-ui, sans-serif';
   const sub = R.phase === 'break' ? 'Prochaine vague dans ' + Math.ceil(R.breakT) + ' s' : '🧟 ' + R.left + ' · marée suivante dans ' + Math.max(0, Math.ceil(R.waveT)) + ' s';
-  ctx.fillStyle = R.phase === 'fight' && R.waveT < 10 ? '#ff9a7a' : '#c9bfa8'; ctx.fillText(sub, VW / 2, 52 * s);
+  ctx.fillStyle = R.phase === 'fight' && R.waveT < 10 ? '#ff9a7a' : '#c9bfa8'; ctx.fillText(sub, VW / 2, sy);
 
   // âmes
   ctx.textAlign = 'right'; ctx.font = 'bold ' + Math.round(17 * s) + 'px system-ui, sans-serif'; ctx.fillStyle = '#bfe6ff';
-  ctx.fillText('👻 ' + Math.floor(hooks.getSouls ? hooks.getSouls() : 0), VW - 14, 30 * s);
+  ctx.fillText('👻 ' + Math.floor(hooks.getSouls ? hooks.getSouls() : 0), VW - (touchMode ? 60 : 14), 30 * s);
 
   // cartes
   const m = minimapRect();
@@ -1012,18 +1039,25 @@ function drawHudInv() {
     ctx.globalAlpha = Math.min(1, InvUI.msg.t * 2); ctx.textAlign = 'center';
     ctx.font = 'bold 16px system-ui'; ctx.fillStyle = 'rgba(0,0,0,0.65)';
     const w = ctx.measureText(InvUI.msg.txt).width + 24;
-    rr(VW / 2 - w / 2, VH - 196, w, 30, 8); ctx.fill();
-    ctx.fillStyle = '#ffcf8a'; ctx.fillText(InvUI.msg.txt, VW / 2, VH - 176);
+    const my = small ? VH - 150 : VH - 196;   // juste au-dessus de la main de cartes
+    rr(VW / 2 - w / 2, my, w, 30, 8); ctx.fill();
+    ctx.fillStyle = '#ffcf8a'; ctx.fillText(InvUI.msg.txt, VW / 2, my + 20);
     ctx.globalAlpha = 1;
   }
   if (R.hintT > 0 && !bigMap) {
     ctx.globalAlpha = Math.min(1, R.hintT);
-    const lines = ['Flèches / ZQSD ou souris au bord de l\'écran : se déplacer · Molette : zoom · Espace : retour aux héros',
-      'Faites glisser une carte sur le terrain pour l\'invoquer (une invocation toutes les ' + I.invocTous + ' s)',
-      'Glissez une carte sur une carte identique pour la faire évoluer · sur la poubelle pour la jeter',
-      'Les murs s\'ajustent au couloir : bouchez le passage de la horde. Si les deux héros tombent, tout s\'arrête.'];
-    ctx.font = '600 14px system-ui, sans-serif'; ctx.textAlign = 'center';
-    const lh = 20, bh = lines.length * lh + 16, by = VH * 0.34, wd = Math.min(780, VW - 20);
+    const lines = touchMode
+      ? ['Glisser le doigt : se déplacer · pincer : zoom · 🎯 : retour aux héros · touchez la mini-carte pour y aller',
+        'Glissez une carte sur le terrain pour l\'invoquer (ou touchez-la, puis touchez le terrain)',
+        'Sur une carte identique : elle évolue · sur la poubelle : jetée',
+        'Les murs s\'ajustent au couloir. Si les deux héros tombent, tout s\'arrête.']
+      : ['Flèches / ZQSD ou souris au bord de l\'écran : se déplacer · Molette : zoom · Espace : retour aux héros',
+        'Faites glisser une carte sur le terrain pour l\'invoquer (une invocation toutes les ' + I.invocTous + ' s)',
+        'Glissez une carte sur une carte identique pour la faire évoluer · sur la poubelle pour la jeter',
+        'Les murs s\'ajustent au couloir : bouchez le passage de la horde. Si les deux héros tombent, tout s\'arrête.'];
+    if (touchMode && VH > VW) lines.unshift('📱 Tournez le téléphone : en paysage, on voit plus loin');
+    ctx.font = '600 ' + (small ? 12 : 14) + 'px system-ui, sans-serif'; ctx.textAlign = 'center';
+    const lh = small ? 17 : 20, bh = lines.length * lh + 16, by = small ? VH * 0.3 : VH * 0.34, wd = Math.min(780, VW - 20);
     ctx.fillStyle = 'rgba(0,0,0,0.6)'; rr(VW / 2 - wd / 2, by, wd, bh, 10); ctx.fill();
     ctx.fillStyle = '#e8dcc4';
     lines.forEach((l, i) => ctx.fillText(l, VW / 2, by + 24 + i * lh, wd - 16));

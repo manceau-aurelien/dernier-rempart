@@ -17,6 +17,7 @@
   <canvas id="game"></canvas>
   <!-- Main de l'Invocateur -->
   <div id="inv-ui" hidden>
+    <div id="inv-cible" title="Retour aux héros (Espace)">🎯</div>
     <div id="inv-hand"></div>
     <div id="inv-trash" title="Glissez une carte ici pour la jeter (ou clic droit sur la carte)">🗑️</div>
   </div>
@@ -112,6 +113,7 @@
         <div class="coop-code">Code du salon <b id="coop-code-show"></b></div>
         <div id="coop-share"><button id="btn-coop-copy" class="btn small">Copier le lien d'invitation</button></div>
         <div id="coop-roles" class="coop-roles"></div>
+        <p id="coop-guest-tip" class="coop-astuce" hidden>Cliquez sur un rôle tenu par l'IA pour le prendre. L'hôte peut aussi échanger les rôles.</p>
         <div id="coop-host-ctl" class="coop-host-ctl">
           <span class="coop-astuce">Cliquez sur un rôle pour le donner à un autre joueur.</span>
           <label>Départ : <select id="coop-wave"></select></label>

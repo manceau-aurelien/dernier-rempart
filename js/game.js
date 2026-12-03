@@ -22,7 +22,7 @@ let snapT = 0, snapN = 0, heatSendT = 0, inputT = 0, inputN = 0, actionN = 0;
 function resetSync() {
   snapT = snapN = heatSendT = inputT = inputN = actionN = 0;
   acc = 0; lastTick = performance.now();
-  R.net = { latest: null, arrival: 0, clock: null, jitter: 0, delay: 0.075 };
+  R.net = { latest: null, arrival: 0, clock: null, jitter: 0, delay: 0.075, recus: 0, perdus: 0, fenT: 0, pertes: 0 };
 }
 
 function packPlayer(p) {
@@ -272,6 +272,15 @@ function applyRempart(rp, ih) {
 
 function applySnapshot(m) {
   if (m.n <= R.lastSnap) return;
+  // états perdus en route (part affichée à côté du ping, calculée toutes les 3 s)
+  const net = R.net;
+  if (R.lastSnap) net.perdus += Math.max(0, m.n - R.lastSnap - 1);
+  net.recus++;
+  const maintenant = performance.now();
+  if (maintenant - net.fenT > 3000) {
+    if (net.fenT) net.pertes = Math.round(100 * net.perdus / Math.max(1, net.perdus + net.recus));
+    net.fenT = maintenant; net.perdus = net.recus = 0;
+  }
   R.lastSnap = m.n;
   snapshotClock(m.ts, m.zk || 1);
   const g = m.g;
@@ -349,13 +358,11 @@ function stepGuest(dt) {
     const target = net.latest + Math.min(age, 0.2) - net.delay;
     net.clock = Math.min(net.latest + 0.08, net.clock + dt * clamp(1 + (target - net.clock) * 4, 0.8, 1.2));
   }
-  // La grille et les collisions utilisent les positions affichées de ce pas.
-  for (const z of R.zombies) interpolateEntity(z, net.clock);
+  // positions affichées des zombies et grille : une fois par image (guestFrame), pas à chaque pas
   for (const a of R.allies) if (a.tx !== undefined) { a.x += (a.tx - a.x) * 0.35; a.y += (a.ty - a.y) * 0.35; }
   R.flash = Math.max(0, (R.flash || 0) - dt * 0.8);
   if (R.role === 'inv') { stepGuestInv(dt); return; }
   const p = me();
-  gridBuild();
   readLocalInput(p);
   const inp = p.input;
   previewAttack(p, dt);
@@ -403,7 +410,6 @@ function stepGuest(dt) {
 
 // L'Invocateur invité : pas de héros à piloter, il envoie sa caméra (et ses cartes, voir invui.js).
 function stepGuestInv(dt) {
-  gridBuild();
   for (const q of R.players) {
     tickVisual(q, dt);
     interpolateEntity(q, R.net.clock);
@@ -476,9 +482,28 @@ function advance(now) {
   while (acc >= 1 / 60 && n < 8) { step(1 / 60); acc -= 1 / 60; n++; }
   if (n >= 8) acc = 0;
 }
+// Invité : les zombies sont placés à l'heure de l'affichage une seule fois par image (avant, à chaque pas de 1/60 s :
+// quand un téléphone peinait, il refaisait ce travail deux ou trois fois par image pour rien).
+function guestFrame() {
+  if (!R || R.mode !== 'guest' || R.over) return;
+  for (const z of R.zombies) interpolateEntity(z, R.net.clock);
+  gridBuild();
+}
+// Téléphone : si les images ralentissent (moins de 36 par seconde pendant 3 s), l'image devient un peu moins fine.
+const suivi = { t: 0, n: 0, last: 0 };
+function suivreImages(now) {
+  const dt = now - suivi.last; suivi.last = now;
+  if (!R || R.over || !touchMode || paused || menuOpen || dt > 500) { suivi.t = suivi.n = 0; return; }
+  suivi.t += dt; suivi.n++;
+  if (suivi.t < 3000) return;
+  if (suivi.t / suivi.n > 28 && dprMax > 1 && (window.devicePixelRatio || 1) > 1) { dprMax = Math.max(1, Math.min(dprMax, window.devicePixelRatio) - 0.5); resize(); }
+  suivi.t = suivi.n = 0;
+}
 function frame() {
   requestAnimationFrame(frame);
+  suivreImages(performance.now());
   advance(performance.now());
+  guestFrame();
   if (R) render();
 }
 // En coop, la partie continue même si l'onglet passe en arrière-plan (sinon le coéquipier serait figé).
