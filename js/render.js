@@ -1052,7 +1052,7 @@ function drawHudInv() {
         'Sur une carte identique : elle évolue · sur la poubelle : jetée',
         'Les murs s\'ajustent au couloir. Si les deux héros tombent, tout s\'arrête.']
       : ['Flèches / ZQSD ou souris au bord de l\'écran : se déplacer · Molette : zoom · Espace : retour aux héros',
-        'Faites glisser une carte sur le terrain pour l\'invoquer (une invocation toutes les ' + I.invocTous + ' s)',
+        'Faites glisser une carte sur le terrain pour l\'invoquer (une invocation toutes les ' + Math.round(I.invocTous) + ' s)',
         'Glissez une carte sur une carte identique pour la faire évoluer · sur la poubelle pour la jeter',
         'Les murs s\'ajustent au couloir : bouchez le passage de la horde. Si les deux héros tombent, tout s\'arrête.'];
     if (touchMode && VH > VW) lines.unshift('📱 Tournez le téléphone : en paysage, on voit plus loin');
