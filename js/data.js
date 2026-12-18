@@ -224,8 +224,9 @@ const TREES = {
         desc: 'Les grenades libèrent des bombes secondaires.',
         fx: l => !l ? '—' : (l >= 3 ? 8 : 2 + l) + ' bombes secondaires' },
       { id: 'tac_turret', name: 'Tourelle', icon: '🗼', max: 8, cost: 120, mult: 1.45, ultCost: 5.5, x: 8, y: 2, req: [['tac_adren', 2]],
-        desc: 'R : déploie une tourelle automatique qui mitraille les zombies.',
-        fx: l => !l ? 'Non débloqué' : l >= 8 ? '38 s, +200 % de dégâts, cadence ×1,6, recharge 35 s' : fmt(14 + 2.5 * l) + ' s, ' + pc(0.18 * (l - 1)) + ' de dégâts, recharge 40 s' },
+        desc: 'R : déploie une tourelle automatique et sa bulle-bouclier. La tourelle profite du Maniement (Calibre, Détente rapide, Tir précis, Balles perforantes) et de l\'Adrénaline. La bulle arrête les zombies et leurs coups : elle a sa propre vie, et la tourelle continue de tirer quand elle cède.',
+        fx: l => !l ? 'Non débloqué' : l >= 8 ? '40 s, +200 % de dégâts, 12 tirs/s, perce +2, bouclier ×4 et plus large, recharge 30 s'
+          : fmt(16 + 2.5 * l) + ' s, ' + pc(0.2 * (l - 1)) + ' de dégâts, 8 tirs/s, bouclier ' + pc(0.3 * (l - 1)) + ', recharge 38 s' },
 
       // --- Corps ---
       { id: 'body_hp', name: 'Endurance', icon: '❤️', max: 15, cost: 8, mult: 1.42, x: 9.75, y: 0,
@@ -487,12 +488,18 @@ function computeStats(cls, levels) {
       rateMult: L('tac_adren') >= 5 ? 1.8 : 1.5,
       speedMult: L('tac_adren') >= 5 ? 1.4 : 1.3,
     } : null;
-    s.turret = L('tac_turret') ? {
-      cd: L('tac_turret') >= 8 ? 35 : 40,
-      dur: L('tac_turret') >= 8 ? 38 : 14 + 2.5 * L('tac_turret'),
-      dmg: 16 * (1 + (L('tac_turret') >= 8 ? 2.0 : 0.18 * (L('tac_turret') - 1))),
-      rate: L('tac_turret') >= 8 ? 11.2 : 7,
-    } : null;
+    // Tourelle (18/12/2026) : plus forte, profite de la branche Maniement comme les autres armes
+    // (Calibre, Détente rapide plafonnée à 18 tirs/s, surplus en dégâts, Balles perforantes ; Tir précis passe déjà par hitZombie)
+    // et déploie une bulle-bouclier qui arrête les zombies, avec sa propre vie (le Gilet pare-balles l'endurcit).
+    s.turret = L('tac_turret') ? (() => {
+      const lt = L('tac_turret'), ult = lt >= 8;
+      let dmg = 22 * (ult ? 3.0 : 1 + 0.2 * (lt - 1)) * allDmg, rate = (ult ? 12 : 8) * allRate;
+      if (rate > 18) { dmg *= rate / 18; rate = 18; }
+      return {
+        cd: ult ? 30 : 38, dur: ult ? 40 : 16 + 2.5 * lt, dmg, rate, pierce: allPierce + (ult ? 2 : 0), range: ult ? 560 : 480,
+        bouclier: 1100 * (ult ? 4 : 1 + 0.3 * (lt - 1)), bouclierR: ult ? 125 : 105,
+      };
+    })() : null;
   }
   return s;
 }

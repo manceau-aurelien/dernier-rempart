@@ -53,6 +53,7 @@ function newRun(cfg) {
     R.players.push(makePlayer(i, pl.cls, pl.levels, c.x + off, c.y, i === R.me && !pl.ai && R.role !== 'inv', pl.ai && R.auth));
   });
   World.flow(R.players);
+  choisirBreches(sw);
   paused = false; menuOpen = false; bigMap = false;
   evq = [];
   resetSync();
@@ -67,6 +68,7 @@ function startWave(n) {
   const np = R.players.filter(p => !p.gone).length;
   R.wave = n;
   R.phase = 'fight';
+  if (R.brechesPour !== n) choisirBreches(n);   // marée : la vague déferle sans pause, brèches choisies maintenant
   R.normalTotal = Math.round(waveTotal(n, np) * (R.inv ? INV_HORDE_MULT : 1)) + R.carry;
   R.carry = 0;
   R.spawned = 0;
@@ -76,7 +78,7 @@ function startWave(n) {
   R.spawnRate = R.normalTotal / (R.waveT * 0.55);
   R.bossesPending = n % 5 === 0 ? 1 : 0;
   R.bossT = 6;
-  fx('banner', 'VAGUE ' + n, R.bossesPending ? bossDe(n).annonce : waveSub(n), 2.6);
+  fx('banner', 'VAGUE ' + n, R.bossesPending ? bossDe(n).annonce : waveSub(n) + ' · ' + texteBreches(), 2.6);
   fx('sfx', 'wave');
   for (const p of R.players) {
     if (p.gone || p.cls !== 'soldier' || !p.st.waveDrop || n <= R.startWave) continue;
@@ -94,7 +96,7 @@ function startWave(n) {
 }
 
 function waveSub(n) {
-  if (n === 1) return 'Ils arrivent de partout. Ne restez pas immobile.';
+  if (n === 1) return 'Repérez la brèche (cible blanche sur la carte) : ils n\'arrivent que de là.';
   if (n === 2) return 'Des meutes de Rampants !';
   if (n === 3) return 'Des coureurs arrivent !';
   if (n === 4) return 'Attention aux Gonflés : ils explosent.';
@@ -127,6 +129,63 @@ function spawnPoint() {
   return tileByDist(11, 34, true) || tileByDist(8, 60, true) || tileByDist(5, 65000, false) || World.cellCenter(0, 0);
 }
 
+/* ---------------- Brèches (18/12/2026) ----------------
+   À chaque vague, la horde ne sort que de quelques brèches fixes (1 jusqu'à la vague 4, 2 jusqu'à la 11, puis 3),
+   loin des héros et écartées les unes des autres, en gros paquets. Elles sont choisies dès la pause qui précède la vague
+   et montrées au sol et sur la carte : on sait d'où ils viendront, on peut préparer la fuite et tirer en reculant. */
+function nbBreches(n) { return n < 5 ? 1 : n < 12 ? 2 : 3; }
+function choisirBreches(n) {
+  R.breches = []; R.brecheI = 0; R.brechesPour = n;
+  for (let i = 0; i < nbBreches(n); i++) {
+    let best = null;
+    for (let essai = 0; essai < 24; essai++) {
+      const c = tileByDist(16, 40, true) || tileByDist(11, 60, true) || tileByDist(6, 65000, false);
+      if (!c) continue;
+      const ecart = R.breches.reduce((m, b) => Math.min(m, Math.hypot(b.x - c.x, b.y - c.y)), Infinity);
+      if (!best || ecart > best.ecart) best = { x: c.x, y: c.y, ecart };
+      if (ecart > 1100) break;
+    }
+    R.breches.push(best ? { x: best.x, y: best.y } : World.cellCenter(0, 0));
+  }
+}
+function texteBreches() {
+  const k = R.breches ? R.breches.length : 1;
+  return k === 1 ? '1 brèche' : k + ' brèches';
+}
+// point de sortie d'un paquet : les brèches à tour de rôle ; une brèche murée par la reconfiguration est déplacée
+function pointBreche() {
+  if (!R.breches || !R.breches.length) return spawnPoint();
+  const i = (R.brecheI = ((R.brecheI || 0) + 1)) % R.breches.length;
+  const b = R.breches[i];
+  if (World.solidAt(b.x, b.y) || World.dist[tuileDe(b.x, b.y)] === 65535) deplacerBreche(b);
+  return b;
+}
+const tuileDe = (x, y) => ((y / TILE) | 0) * GW + ((x / TILE) | 0);
+// une brèche murée par la reconfiguration glisse sur la case libre la plus proche (elle reste au même endroit de la carte)
+function deplacerBreche(b) {
+  const tx0 = (b.x / TILE) | 0, ty0 = (b.y / TILE) | 0;
+  for (let r = 1; r <= 8; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+    if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+    const tx = tx0 + dx, ty = ty0 + dy;
+    if (tx < 1 || ty < 1 || tx >= GW - 1 || ty >= GW - 1) continue;
+    const t = ty * GW + tx;
+    if (World.solid[t] || World.dist[t] === 65535) continue;
+    b.x = (tx + 0.5) * TILE; b.y = (ty + 0.5) * TILE; return;
+  }
+  const c = spawnPoint(); b.x = c.x; b.y = c.y;   // vraiment rien autour : nouvelle brèche
+}
+// la brèche la plus proche des héros (en marche) qui a un chemin jusqu'à eux
+function brecheJoignable() {
+  if (!R.breches || !R.breches.length) return tileByDist(11, 30, true);
+  let best = null, bd = 65535;
+  for (const b of R.breches) {
+    if (World.solidAt(b.x, b.y)) deplacerBreche(b);
+    const d = World.dist[tuileDe(b.x, b.y)];
+    if (d < bd) { bd = d; best = b; }
+  }
+  return best;
+}
+
 function spawnZombie(type, x, y, bossKind) {
   const d = ZTYPES[type];
   const n = Math.max(1, R.wave);
@@ -153,12 +212,13 @@ function spawnGroup() {
   const remaining = R.normalTotal - R.spawned;
   if (remaining <= 0) return 0;
   const pack = Math.random() < crawlerShare(R.wave);
-  let size = Math.round(rand(5, 9 + R.wave * 0.7) * (pack ? 1.6 : 1));
-  size = Math.min(remaining, size, 34, ALIVE_CAP - R.zombies.length);
+  // 18/12/2026 : moins de paquets mais plus gros, toujours par les brèches
+  let size = Math.round(rand(9, 14 + R.wave * 1.1) * (pack ? 1.5 : 1));
+  size = Math.min(remaining, size, 50, ALIVE_CAP - R.zombies.length);
   if (size <= 0) return 0;
-  const c = spawnPoint();
+  const c = pointBreche();
   for (let i = 0; i < size; i++) {
-    const z = spawnZombie(pack ? 'crawler' : pickZombieType(R.wave, Math.random()), c.x + rand(-60, 60), c.y + rand(-60, 60));
+    const z = spawnZombie(pack ? 'crawler' : pickZombieType(R.wave, Math.random()), c.x + rand(-70, 70), c.y + rand(-70, 70));
     World.collide(z, z.r);
     R.spawned++;
   }
@@ -181,7 +241,7 @@ function updateWaves(dt) {
   if (R.bossesPending > 0) {
     R.bossT -= dt;
     if (R.bossT <= 0) {
-      const c = spawnPoint();
+      const c = R.breches && R.breches.length ? R.breches[0] : spawnPoint();
       spawnZombie('boss', c.x, c.y, BOSSES.indexOf(bossDe(R.wave)));
       R.bossesPending--;
       R.bossT = 6;
@@ -198,7 +258,8 @@ function updateWaves(dt) {
     R.phase = 'break';
     R.breakT = 6;
     if (R.wave >= MAX_WAVES) { hooks.onWaveClear && hooks.onWaveClear(R.wave); victory(); return; }
-    fx('banner', 'VAGUE ' + R.wave + ' NETTOYÉE', '+' + bonus + ' âmes', 3);
+    choisirBreches(R.wave + 1);
+    fx('banner', 'VAGUE ' + R.wave + ' NETTOYÉE', '+' + bonus + ' âmes · prochaine vague : ' + texteBreches() + ' (cibles blanches sur la carte)', 3);
     fx('sfx', 'clear');
     hooks.onWaveClear && hooks.onWaveClear(R.wave);
   } else if (R.waveT <= 0 && R.wave >= MAX_WAVES) {
@@ -612,7 +673,12 @@ function updateSoldier(p, st, dt, inp) {
   if (inp.pressed.ultimate && st.turret && p.turretCd <= 0) {
     const t = { owner: p.id, x: p.x + Math.cos(p.angle) * 30, y: p.y + Math.sin(p.angle) * 30, t: st.turret.dur, max: st.turret.dur, fireT: 0, angle: p.angle, muzzle: 0 };
     World.collide(t, 16);
+    // bulle-bouclier : sa vie suit la force des zombies de la vague (comme leurs coups), sans lien avec la durée de la tourelle
+    const nv = Math.max(1, R.wave);
+    t.shMax = t.sh = st.turret.bouclier * waveDmgScale(nv) * hardDmg(nv);
+    t.shR = st.turret.bouclierR; t.shCoup = 0;
     R.turrets.push(t);
+    for (const z of R.zombies) repousserBulles(z);
     p.turretCd = st.turret.cd; fx('psfx', p.id, 'crate');
   }
 }
@@ -760,6 +826,11 @@ function killZombie(z, p) {
 
 function hurtPlayer(p, dmg, srcX, srcY) {
   if (!R.auth || R.over || p.down || p.gone || p.invuln > 0) return;
+  // à l'abri d'une bulle-bouclier : un coup venu de dehors frappe la bulle
+  if (srcX !== undefined && R.turrets.length) {
+    const tb = bulleDe(p.x, p.y);
+    if (tb && dist2(srcX, srcY, tb.x, tb.y) >= tb.shR * tb.shR) { blesserBulle(tb, dmg); return; }
+  }
   const st = p.st;
   if (st.dodge && Math.random() < st.dodge) { fx('text', p.x, p.y - 26, 'ESQUIVE', '#9fe8ff', 1, 0.8); p.invuln = 0.15; return; }
   dmg *= st.dmgTaken;
@@ -811,10 +882,17 @@ function explode(x, y, radius, dmg, friendly, scale, owner) {
       if (Math.hypot(tx - x, ty - y) < radius + TILE / 2) { vus.add(w); Cartes.blesserMur(w, dmg * 2); }
     }
   }
+  if (!friendly && R.turrets.length) {
+    // une explosion ennemie abîme les bulles qu'elle touche ; les héros abrités dedans ne sont pas touchés (voir hurtPlayer)
+    for (const t of R.turrets) if (t.sh > 0 && Math.hypot(t.x - x, t.y - y) < radius + t.shR && dist2(x, y, t.x, t.y) >= t.shR * t.shR) blesserBulle(t, dmg);
+  }
   if (!friendly) {
     for (const p of R.players) {
       const d = Math.hypot(p.x - x, p.y - y);
-      if (d < radius + p.r && World.los(x, y, p.x, p.y)) hurtPlayer(p, dmg * (1 - 0.4 * d / radius), x, y);
+      if (d >= radius + p.r || !World.los(x, y, p.x, p.y)) continue;
+      const tb = R.turrets.length ? bulleDe(p.x, p.y) : null;
+      if (tb && dist2(x, y, tb.x, tb.y) >= tb.shR * tb.shR) continue;   // la bulle a déjà pris le coup
+      hurtPlayer(p, dmg * (1 - 0.4 * d / radius), x, y);
     }
   }
   fx('boom', Math.round(x), Math.round(y), Math.round(radius), friendly ? 1 : 0, scale || 1);
@@ -959,6 +1037,19 @@ function updateZombies(dt) {
           if (w.dps) { hitZombie(z, w.dps * dt, { silent: true }); if (z.dead) continue; }
         }
       }
+      // une bulle-bouclier barre la route (ou abrite sa cible) : on la frappe
+      if (!occupe && R.turrets.length) {
+        const tb = bulleDevant(z, gx, gy, p);
+        if (tb) {
+          occupe = true; vx = 0; vy = 0;
+          z.atkT -= zdt;
+          if (z.atkT <= 0) {
+            z.atkT = z.d.atkCd;
+            if (z.d.explode) { z.hp = 0; killZombie(z, null); continue; }
+            blesserBulle(tb, z.dmg * (z.d.boss ? 2 : 1));
+          }
+        }
+      }
       if (!occupe && R.allies.length && Cartes.zombieContreSoldat(z, zdt)) { occupe = true; vx = 0; vy = 0; }
       // contact → attaque
       if (occupe) { /* déjà occupé */ }
@@ -1018,6 +1109,7 @@ function updateZombies(dt) {
   for (let i = 0; i < zs.length; i++) {
     const z = zs[i];
     if (z.dead) { anyDead = true; continue; }
+    if (R.turrets.length) repousserBulles(z);
     World.collide(z, z.r);
     if (R.walls.length) Cartes.collideBarriers(z, z.r, false);
     for (const a of R.allies) {
@@ -1051,9 +1143,11 @@ function updateHeat() {
     const cx = Math.min(N - 1, (tx / PITCH) | 0), cy = Math.min(N - 1, (ty / PITCH) | 0);
     cnt[cy * N + cx]++;
     const fd = World.dist[ty * GW + tx];
-    if ((fd > 52 || fd === 65535) && moved < 24 && !z.d.boss && alivePlayers().length) {
-      const s = tileByDist(11, 30, true);
-      if (s) { z.x = s.x; z.y = s.y; z.kbx = z.kby = 0; moved++; }
+    // 18/12/2026 : avec les brèches, un zombie loin des héros continue de marcher (on peut les distancer) ;
+    // seul celui qui n'a plus de chemin (muré) est replacé, et toujours sur une brèche, jamais au hasard
+    if (fd === 65535 && moved < 24 && !z.d.boss && alivePlayers().length) {
+      const s = brecheJoignable();
+      if (s) { z.x = s.x + rand(-30, 30); z.y = s.y + rand(-30, 30); z.kbx = z.kby = 0; World.collide(z, z.r); moved++; }
     }
   }
   for (let i = 0; i < h.length; i++) h[i] = Math.min(255, cnt[i] * 6);
@@ -1109,6 +1203,11 @@ function updateBullets(dt) {
     b.life -= dt;
     if (b.life <= 0) continue;
     if (World.solidAt(b.x, b.y)) { b.life = 0; splat(b.x, b.y); continue; }
+    // un crachat qui entre dans une bulle-bouclier s'y écrase
+    if (!b.friendly && R.turrets.length) {
+      const tb = bulleDe(b.x, b.y);
+      if (tb) { blesserBulle(tb, b.dmg); b.life = 0; for (let i = 0; i < 4; i++) particle(b.x, b.y, rand(-90, 90), rand(-90, 90), 0.22, 2, '#9fe8ff'); continue; }
+    }
     if (b.friendly) {
       near(b.x, b.y, 40, z => {
         if (b.life <= 0) return;
@@ -1162,11 +1261,12 @@ function updateBullets(dt) {
     t.t -= dt;
     t.fireT -= dt;
     t.muzzle = Math.max(0, t.muzzle - dt);
-    const owner = R.players[t.owner];
+    t.shCoup = Math.max(0, (t.shCoup || 0) - dt);
+    const owner = R.players[t.owner], tst = owner.st.turret, portee = (tst && tst.range) || 480;
     if (!t.tgt || t.tgt.dead || (t.scanT -= dt) <= 0) {
       t.scanT = 0.25;
       const c = [];
-      near(t.x, t.y, 480, z => { const d = dist2(z.x, z.y, t.x, t.y); if (d < 480 * 480) { z._d = d; c.push(z); } });
+      near(t.x, t.y, portee, z => { const d = dist2(z.x, z.y, t.x, t.y); if (d < portee * portee) { z._d = d; c.push(z); } });
       c.sort((a, b) => a._d - b._d);
       t.tgt = null;
       for (let i = 0; i < c.length && i < 10; i++) if (World.los(t.x, t.y, c[i].x, c[i].y)) { t.tgt = c[i]; break; }
@@ -1175,7 +1275,8 @@ function updateBullets(dt) {
       const ta = Math.atan2(t.tgt.y - t.y, t.tgt.x - t.x);
       t.angle += angDiff(ta, t.angle) * Math.min(1, dt * 12);
       if (t.fireT <= 0 && Math.abs(angDiff(ta, t.angle)) < 0.3) {
-        t.fireT = 1 / owner.st.turret.rate;
+        // l'Adrénaline du Soldat accélère aussi sa tourelle
+        t.fireT = 1 / (tst.rate * (owner.adrenT > 0 && owner.st.adren ? (owner.st.adren.rateMult || 1.5) : 1));
         t.muzzle = 0.05;
         fx('tshot', t.owner, Math.round(t.x), Math.round(t.y), Math.round((t.angle + rand(-0.05, 0.05)) * 1000) / 1000);
       }
@@ -1183,6 +1284,56 @@ function updateBullets(dt) {
   }
   R.turrets = R.turrets.filter(t => t.t > 0);
 }
+
+/* ---------------- Bulle-bouclier des tourelles (18/12/2026) ----------------
+   Une bulle autour de chaque tourelle : les zombies ne peuvent pas y entrer et la frappent, les héros et les soldats
+   invoqués la traversent. Les coups venus de dehors (corps à corps, crachats, explosions, onde des boss) frappent la bulle
+   au lieu des héros abrités. Elle a sa propre vie (t.sh) : quand elle cède, la tourelle continue de tirer jusqu'à la fin
+   de sa durée. Le Gilet pare-balles du Soldat réduit aussi les dégâts qu'elle encaisse. */
+function bulleDe(x, y) {
+  for (const t of R.turrets) if (t.sh > 0 && dist2(x, y, t.x, t.y) < t.shR * t.shR) return t;
+  return null;
+}
+function blesserBulle(t, dmg) {
+  if (!R.auth || !(t.sh > 0)) return;
+  const owner = R.players[t.owner];
+  t.sh -= dmg * (owner && owner.st ? owner.st.dmgTaken : 1);
+  t.shCoup = 0.12;
+  if (t.sh <= 0) { t.sh = 0; fx('bullecasse', Math.round(t.x), Math.round(t.y), t.shR); }
+}
+// Le zombie (qui avance selon gx, gy vers sa cible) bute-t-il sur une bulle ? Au contact, s'il veut entrer ou si sa cible est dedans.
+function bulleDevant(z, gx, gy, cible) {
+  for (const t of R.turrets) {
+    if (!(t.sh > 0)) continue;
+    const dx = t.x - z.x, dy = t.y - z.y, m = t.shR + z.r + 6;
+    if (Math.abs(dx) > m || Math.abs(dy) > m) continue;
+    const d = Math.hypot(dx, dy) || 0.01;
+    if (d > m) continue;
+    if ((gx * dx + gy * dy) / d > 0.15 || (cible && dist2(cible.x, cible.y, t.x, t.y) < t.shR * t.shR)) return t;
+  }
+  return null;
+}
+// repousse un zombie hors des bulles
+function repousserBulles(z) {
+  for (const t of R.turrets) {
+    if (!(t.sh > 0)) continue;
+    const dx = z.x - t.x, dy = z.y - t.y, m = t.shR + z.r;
+    if (Math.abs(dx) > m || Math.abs(dy) > m) continue;
+    const d2 = dx * dx + dy * dy;
+    if (d2 >= m * m) continue;
+    const d = Math.sqrt(d2);
+    const a = d > 0.01 ? Math.atan2(dy, dx) : Math.random() * TAU;
+    z.x = t.x + Math.cos(a) * m; z.y = t.y + Math.sin(a) * m;
+  }
+}
+FX.bullecasse = (x, y, r) => {
+  if (!audible(x, y)) return;
+  for (let i = 0; i < 26; i++) {
+    const a = i / 26 * TAU;
+    particle(x + Math.cos(a) * r, y + Math.sin(a) * r, Math.cos(a) * rand(60, 160), Math.sin(a) * rand(60, 160), rand(0.3, 0.6), rand(2, 4), '#9fe8ff');
+  }
+  Sfx.boom && Sfx.boom();
+};
 
 /* ---------------- Objets au sol ---------------- */
 function dropOrb(kind, x, y, v) {

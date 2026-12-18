@@ -123,6 +123,7 @@ function render() {
     if (x > 0 && solid[t - 1]) { ctx.fillStyle = 'rgba(0,0,0,0.24)'; ctx.fillRect(x * TILE, y * TILE, 9, TILE); }
   }
 
+  drawBreches();
   // traces au sol
   for (const d of R.decals) {
     if (!vis(d.x, d.y, d.r)) continue;
@@ -433,7 +434,27 @@ function drawCrate(c) {
   ctx.restore();
 }
 
+// bulle-bouclier d'une tourelle (18/12/2026) : plus pâle quand elle s'use, éclair blanc quand on la frappe
+function drawBulle(t) {
+  if (!(t.sh > 0) || !t.shR) return;
+  const k = clamp(t.sh / (t.shMax || 1), 0, 1), coup = t.shCoup > 0;
+  ctx.save();
+  ctx.translate(t.x, t.y);
+  const g = ctx.createRadialGradient(0, 0, t.shR * 0.35, 0, 0, t.shR);
+  g.addColorStop(0, 'rgba(120,220,255,0)');
+  g.addColorStop(1, coup ? 'rgba(230,250,255,0.35)' : 'rgba(120,220,255,' + (0.08 + 0.14 * k) + ')');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, t.shR, 0, TAU); ctx.fill();
+  ctx.lineWidth = 2 + 2 * k;
+  ctx.strokeStyle = coup ? 'rgba(255,255,255,0.95)' : 'rgba(150,230,255,' + (0.35 + 0.5 * k) + ')';
+  ctx.setLineDash(k < 0.3 ? [10, 8] : []);
+  ctx.lineDashOffset = -R.t * 30;
+  ctx.beginPath(); ctx.arc(0, 0, t.shR, 0, TAU); ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.restore();
+}
+
 function drawTurret(t) {
+  drawBulle(t);
   ctx.save();
   ctx.translate(t.x, t.y);
   ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.beginPath(); ctx.arc(3, 4, 16, 0, TAU); ctx.fill();
@@ -447,6 +468,27 @@ function drawTurret(t) {
   ctx.restore();
   ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(t.x - 16, t.y + 20, 32, 4);
   ctx.fillStyle = '#9fe8ff'; ctx.fillRect(t.x - 16, t.y + 20, 32 * clamp(t.t / t.max, 0, 1), 4);
+  if (t.shR) {   // vie de la bulle, sous la durée
+    ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(t.x - 16, t.y + 26, 32, 4);
+    ctx.fillStyle = '#e8f8ff'; ctx.fillRect(t.x - 16, t.y + 26, 32 * clamp((t.sh || 0) / (t.shMax || 1), 0, 1), 4);
+  }
+}
+
+// brèches (18/12/2026) : les seuls endroits d'où sortent les zombies pendant la vague
+function drawBreches() {
+  if (!R.breches || !R.breches.length) return;
+  for (const b of R.breches) {
+    ctx.save();
+    ctx.translate(b.x, b.y);
+    const pul = 0.5 + 0.5 * Math.sin(R.t * 4);
+    const g = ctx.createRadialGradient(0, 0, 4, 0, 0, 70);
+    g.addColorStop(0, 'rgba(20,0,0,0.85)'); g.addColorStop(0.55, 'rgba(150,20,20,' + (0.35 + 0.2 * pul) + ')'); g.addColorStop(1, 'rgba(150,20,20,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, 70, 0, TAU); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,80,60,' + (0.4 + 0.4 * pul) + ')'; ctx.lineWidth = 3;
+    ctx.rotate(R.t * 0.8);
+    for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.arc(0, 0, 30 + i * 12, i * 2, i * 2 + 2.6); ctx.stroke(); }
+    ctx.restore();
+  }
 }
 
 function drawStasis(p) {
@@ -712,6 +754,12 @@ function drawMap(mx, my, ms, big) {
     }
   }
   const dot = (x, y, r, col) => { ctx.fillStyle = col; ctx.beginPath(); ctx.arc(mx + x * k, my + y * k, r, 0, TAU); ctx.fill(); };
+  if (R.breches) for (const b of R.breches) {   // brèches : cibles blanches qui battent (le rouge de la horde ne les cache pas)
+    const rr = (big ? 11 : 7) + Math.sin(R.t * 5) * 1.5;
+    ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.beginPath(); ctx.arc(mx + b.x * k, my + b.y * k, rr + 1, 0, TAU); ctx.fill();
+    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(mx + b.x * k, my + b.y * k, rr, 0, TAU); ctx.stroke();
+    dot(b.x, b.y, big ? 4 : 3, '#ff3020');
+  }
   for (const z of R.zombies) if (z.d.boss) dot(z.x, z.y, big ? 7 : 5, BOSSES[z.variant].couleur);
   for (const c of R.crates) { ctx.fillStyle = '#ffd86a'; ctx.fillRect(mx + c.x * k - 2.5, my + c.y * k - 2.5, 5, 5); }
   if (R.relic) dot(R.relic.x, R.relic.y, (big ? 6 : 4) + Math.sin(R.t * 6), '#d08aff');

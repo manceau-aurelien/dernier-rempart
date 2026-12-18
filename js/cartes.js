@@ -26,7 +26,8 @@ const CARTES = {
   frappe: [
     { nom: 'Grenade',         icone: '💣', texte: 'Explosion en petite zone.', rayon: 120, dmg: 150, delai: 0.7 },
     { nom: 'Zone de napalm',  icone: '🔥', texte: 'Le sol brûle pendant 8 s.', rayon: 155, dps: 75, duree: 8, delai: 0.6 },
-    { nom: 'Ogive nucléaire', icone: '☢️', texte: 'Rase une très grande zone.', rayon: 620, dmg: 4500, delai: 2.5 },
+    // 18/12/2026, demande d'Aurélien : l'ogive ne rase plus la zone, elle blesse et étourdit pour laisser fuir les héros
+    { nom: 'Ogive nucléaire', icone: '☢️', texte: 'Blesse et étourdit 5 s la horde d\'une très grande zone : de quoi fuir ou se replacer.', rayon: 620, part: 0.3, etourdi: 5, delai: 2.5 },
     { nom: 'Frappe totale',   icone: '🚀', texte: 'Tue tous les zombies de la carte. Les boss perdent la moitié de leur vie.', delai: 3 },
   ],
 };
@@ -385,11 +386,16 @@ const Cartes = (() => {
     } else if (s.rang === 3) {
       // L'ogive traverse les murs du labyrinthe (explode() ne touche que les zombies visibles depuis l'impact :
       // dans un couloir, l'ogive ne touchait presque rien).
+      // Depuis le 18/12/2026 : une part de la vie de chaque zombie (30 % au centre, 18 % au bord ; Charge explosive : jusqu'à +50 %),
+      // 5 % pour les boss, jamais de mort sur le coup ; puis 5 s d'étourdissement (boss 1,5 s, le Titan y reste insensible).
+      const part = C.part * (1 + 0.2 * (st.artDmg - 1));
       near(s.x, s.y, rayon + 40, z => {
         const dx = z.x - s.x, dy = z.y - s.y, d = Math.hypot(dx, dy) || 1;
         if (d - z.r > rayon) return;
         const f = 1 - 0.4 * Math.min(1, d / rayon);
-        hitZombie(z, dmg * f, { kx: dx / d * 500 * f / z.d.mass, ky: dy / d * 500 * f / z.d.mass, silent: true });
+        const coup = Math.min(z.maxHp * part * f * (z.d.boss ? 1 / 6 : 1), z.hp - 1);
+        if (coup > 0) hitZombie(z, coup, { kx: dx / d * 260 * f / z.d.mass, ky: dy / d * 260 * f / z.d.mass, silent: true, raw: true });
+        z.stun = Math.max(z.stun, z.d.boss ? 1.5 : C.etourdi);
       });
       fx('boom', Math.round(s.x), Math.round(s.y), Math.round(rayon), 1, 5);
       R.flash = 1; fx('shake', 18);

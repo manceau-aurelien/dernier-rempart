@@ -110,6 +110,8 @@ const IAInv = (() => {
         if (c.rang === 4) { if (R.zombies.length >= 160 || (danger && R.zombies.length >= 60)) { Cartes.invoquer(c.id, R.cam.x, R.cam.y); return; } continue; }
         const C = carte(c), cib = cibleFrappe(C.rayon * I.st.artRayon);
         const seuil = [8, 12, 40][c.rang - 1] * (danger ? 0.6 : 1);
+        // 18/12/2026 : l'ogive ne tue plus, elle étourdit ; l'IA la garde pour quand les héros sont pressés
+        if (c.rang === 3 && !danger && pression < 25) continue;
         if (cib && cib.n >= seuil && poser(c, cib.x, cib.y, skill)) return;
       }
       // 2. murs : dans le couloir de la horde

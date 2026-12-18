@@ -275,7 +275,7 @@ FX.wave = (pid, x, y, angle) => {
 FX.tshot = (pid, x, y, a) => {
   const p = R.players[pid];
   R.bullets.push({ kind: 'b', owner: pid, x: x + Math.cos(a) * 18, y: y + Math.sin(a) * 18, px: x, py: y, vx: Math.cos(a) * 1000, vy: Math.sin(a) * 1000,
-    r: 2.5, dmg: p.st.turret ? p.st.turret.dmg : 10, pierce: 0, life: 0.55, hit: [], color: '#9fe8ff', turret: true });
+    r: 2.5, dmg: p.st.turret ? p.st.turret.dmg : 10, pierce: p.st.turret ? p.st.turret.pierce || 0 : 0, life: p.st.turret ? (p.st.turret.range || 550) / 1000 : 0.55, hit: [], color: '#9fe8ff', turret: true });
   if (audible(x, y)) Sfx.rifle();
 };
 // tir d'un soldat invoqué (Le Dernier Rempart) : visible chez tous les joueurs, dégâts seulement chez l'hôte

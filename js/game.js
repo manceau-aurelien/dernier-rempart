@@ -73,7 +73,9 @@ function netHostTick(dt) {
     t: 's', run: R.seed, n: snapN, ts: R.t,
     g: [r1(R.t), R.wave, R.phase === 'fight' ? 1 : 0, r1(R.breakT), r1(R.waveT), R.left, R.normalTotal, R.level, r1(R.xp), R.combo, r1(R.comboT), r1(R.furyT), R.kills, R.cleared],
     p: R.players.map(packPlayer),
-    tu: R.turrets.map(t => [Math.round(t.x), Math.round(t.y), Math.round(t.angle * 100) / 100, r1(t.t), r1(t.max), t.muzzle > 0 ? 1 : 0]),
+    tu: R.turrets.map(t => [Math.round(t.x), Math.round(t.y), Math.round(t.angle * 100) / 100, r1(t.t), r1(t.max), t.muzzle > 0 ? 1 : 0,
+      t.shMax ? Math.ceil(t.sh / t.shMax * 100) : 0, t.shR || 0, t.shCoup > 0 ? 1 : 0]),
+    br: R.breches ? R.breches.map(b => [Math.round(b.x), Math.round(b.y)]) : [],
     cr: R.crates.map(c => [Math.round(c.x), Math.round(c.y), c.big ? 1 : 0, r1(c.t)]),
     rp: packRempart(),
   };
@@ -344,7 +346,8 @@ function applySnapshot(m) {
     if (ax < BURST_W && ay < BURST_H) { bloodBurst(z, true); if (z.d.boss) shake(14); }
   }
   R.zombies = list;
-  R.turrets = m.tu.map(a => ({ x: a[0], y: a[1], angle: a[2], t: a[3], max: a[4], muzzle: a[5] ? 0.05 : 0 }));
+  R.turrets = m.tu.map(a => ({ x: a[0], y: a[1], angle: a[2], t: a[3], max: a[4], muzzle: a[5] ? 0.05 : 0, sh: a[6] || 0, shMax: 100, shR: a[7] || 0, shCoup: a[8] ? 0.12 : 0 }));
+  R.breches = (m.br || []).map(a => ({ x: a[0], y: a[1] }));
   R.crates = m.cr.map(a => ({ x: a[0], y: a[1], big: !!a[2], t: a[3], r: 16 }));
   if (m.h) R.heat = new Uint8Array(m.h instanceof ArrayBuffer ? m.h : m.h.buffer.slice(m.h.byteOffset, m.h.byteOffset + m.h.byteLength));
   applyRempart(m.rp, m.ih);
