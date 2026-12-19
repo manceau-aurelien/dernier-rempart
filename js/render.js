@@ -936,7 +936,7 @@ function drawHud() {
       : p.cls === 'major'
       ? ['ZQSD / WASD : se déplacer · Tab : carte du labyrinthe', 'Souris : viser · Clic gauche : pistolet',
         '1-4 : invoquer (' + TROUPES.filter((D, i) => st.troupe[i].ok).map(D => D.nom.toLowerCase()).join(', ') + ') : ils se battent seuls et vous protègent',
-        'R : à l\'assaut, la troupe va chercher la horde · T : prudence, elle reste avec vous et les gardiens font le mur',
+        'R : à l\'assaut, la troupe va chercher la horde ; R encore : elle se replie près de vous, les gardiens font le mur',
         [st.roll && 'Espace : repli', st.ecran && 'Clic droit / E : écran', st.fumigene && 'F : fumigène'].filter(Boolean).join(' · ')]
       : ['ZQSD / WASD : se déplacer · Tab : carte du labyrinthe', 'Souris : viser · Clic gauche : tirer · 1-6 / molette : arme', 'Les caisses de munitions sont dispersées dans le labyrinthe',
         (st.grenades ? 'Clic droit / E : grenade' : '') + (st.roll ? ' · Espace : roulade' : '') + (st.adren ? ' · F : adrénaline' : '') + (st.turret ? ' · R : tourelle' : '')];
@@ -978,8 +978,8 @@ function slotList() {
     if (st.ecran) list.push({ key: 'E', icon: '🔰', frac: p.ecranCd / st.ecran.cd, ready: p.ecranCd <= 0, active: p.ecranT > 0 ? p.ecranT / st.ecran.dur : 0 });
     if (st.roll) list.push({ key: 'Esp.', icon: '💨', frac: p.rollCd / st.roll.cd, ready: p.rollCd <= 0 });
     if (st.fumigene) list.push({ key: 'F', icon: '🌫️', frac: p.fumCd / st.fumigene.cd, ready: p.fumCd <= 0 });
-    // les deux ordres : celui qui est en cours est allumé
-    list.push({ key: 'R', icon: '⚔️', ready: true, active: p.ordre === 'assaut' ? 1 : 0 }, { key: 'T', icon: '🛡️', ready: true, active: p.ordre === 'prudent' ? 1 : 0 });
+    // une seule touche pour les deux ordres : l'icône montre celui qui est en cours
+    list.push({ key: 'R', icon: p.ordre === 'assaut' ? '⚔️' : '🛡️', ready: true, active: p.ordre === 'assaut' ? 1 : 0 });
   } else {
     if (st.grenades) list.push({ key: 'E', icon: '🧨', count: p.grenades, ready: p.grenades > 0, frac: p.nadeCd / 0.35 });
     if (st.roll) list.push({ key: 'Esp.', icon: '🤸', frac: p.rollCd / st.roll.cd, ready: p.rollCd <= 0 });

@@ -31,13 +31,13 @@ const pressed = {};      // actions déclenchées une fois
 const held = {};         // actions maintenues (tactile)
 const mouse = { x: 0, y: 0, left: false, inside: false };
 const sticks = { move: null, aim: null };
-const ACTIONS = ['secondary', 'mobility', 'special', 'ultimate', 'swap', 'swapPrev', 'w0', 'w1', 'w2', 'w3', 'w4', 'w5', 'regroupe', 'ordre'];
+const ACTIONS = ['secondary', 'mobility', 'special', 'ultimate', 'swap', 'swapPrev', 'w0', 'w1', 'w2', 'w3', 'w4', 'w5', 'ordre'];
 
 const KEYMAP = {
   KeyE: 'secondary', Space: 'mobility', ShiftLeft: 'mobility', KeyF: 'special', KeyR: 'ultimate',
   Digit1: 'w0', Digit2: 'w1', Digit3: 'w2', Digit4: 'w3', Digit5: 'w4', Digit6: 'w5',
   Numpad1: 'w0', Numpad2: 'w1', Numpad3: 'w2', Numpad4: 'w3', Numpad5: 'w4', Numpad6: 'w5',
-  KeyQ: 'swap', KeyT: 'regroupe',
+  KeyQ: 'swap',
 };
 
 // petit écran (téléphone, en portrait comme en paysage) : interface resserrée

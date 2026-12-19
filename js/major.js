@@ -273,7 +273,7 @@ const Major = (() => {
   }
   const auBouclier = (a, z) => !!devantBouclier(a, z, 7);
 
-  /* ---------- les ordres : R à l'assaut, T prudence ---------- */
+  /* ---------- les ordres : R passe de l'assaut à la prudence, et inversement ---------- */
   function ordonner(p, ordre) {
     if (p.ordre === ordre) return;
     p.ordre = ordre; p.mursT = undefined;
@@ -329,9 +329,7 @@ const Major = (() => {
       c.t -= dt;
       if (c.t <= 0) { c.n++; c.t = c.n < st.charges ? st.troupe[i].rech : 0; }
     });
-    if (inp.pressed.ultimate) ordonner(p, 'assaut');
-    if (inp.pressed.regroupe) ordonner(p, 'prudent');
-    if (inp.pressed.ordre) ordonner(p, p.ordre === 'assaut' ? 'prudent' : 'assaut');   // un seul bouton au doigt
+    if (inp.pressed.ultimate || inp.pressed.ordre) ordonner(p, p.ordre === 'assaut' ? 'prudent' : 'assaut');   // R, ou le bouton au doigt
     for (let i = 0; i < 4; i++) if (inp.pressed['w' + i]) invoquer(p, i);
     if (inp.attack && p.fireT <= 0 && !p.dash) fire(p, st, st.weapons.pistol);
     if (inp.pressed.secondary && st.ecran && p.ecranCd <= 0) {

@@ -47,8 +47,12 @@ const Save = (() => {
   // On ne prévient le compte que si la progression a vraiment changé (pas à chaque fermeture d'onglet).
   let signature = '';
   function signer() { return JSON.stringify(Object.assign({}, data, { lastPlayed: 0 })) + JSON.stringify(index); }
+  const localCopie = () => { try { return localStorage.getItem(keyOf(index.active)) !== null; } catch (e) { return false; } };
   // silencieux = vrai : ne prévient pas le compte (utilisé par l'envoi en ligne lui-même)
   function save(silencieux) {
+    // Rien de neuf : on n'écrit pas. Sinon un vieil onglet qu'on ferme passait pour « plus récent » et SaveGuard
+    // refusait ensuite, en silence, tout ce que l'onglet de la partie voulait enregistrer.
+    if (!dirty && signer() === signature && localCopie()) return;
     data.lastPlayed = Date.now();
     if (writeJSON(keyOf(index.active), data)) dirty = false;
     writeJSON(PROFILES_KEY, index);
@@ -276,11 +280,12 @@ const UI = (() => {
         + '<div class="compte-btns"><button class="btn primary big" id="c-jouer">▶ Continuer</button><button class="btn" id="c-sortir">Se déconnecter</button></div>';
       box.querySelector('.ps').textContent = Compte.pseudo;
       if (Compte.message) box.querySelector('.compte-msg').textContent = Compte.message;
-      $('#c-jouer').onclick = () => setScreen('menu');
+      $('#c-jouer').onclick = () => { if (invitation) rejoindreInvitation(); else setScreen('menu'); };
       $('#c-sortir').onclick = () => Compte.deconnexion();
       return;
     }
-    box.innerHTML = '<p class="compte-note">Pour jouer, connectez-vous avec votre <b>accès au vaisseau « Coincés en orbite »</b> : le même e-mail et le même mot de passe que sur le site du vaisseau.</p>'
+    box.innerHTML = (invitation ? '<p><b>Vous êtes invité dans une partie.</b> Connectez-vous : vous la rejoindrez aussitôt, et votre progression sera gardée.</p>' : '')
+      + '<p class="compte-note">Pour jouer, connectez-vous avec votre <b>accès au vaisseau « Coincés en orbite »</b> : le même e-mail et le même mot de passe que sur le site du vaisseau.</p>'
       + (Compte.message ? '<p class="compte-msg"></p>' : '')
       + (e === 'injoignable' ? '' : '<form id="c-form" class="compte-form"><label>E-mail<input type="email" name="email" required autocomplete="email"></label>'
         + '<label>Mot de passe<input type="password" name="pass" required autocomplete="current-password"></label>'
@@ -330,7 +335,7 @@ const UI = (() => {
   /* ---------------- Salon en ligne à trois ----------------
      Trois rôles : Rōnin, Soldat, Invocateur. Places : 0 = l'hôte, 1 et 2 = les invités. Un rôle sans joueur est tenu par l'IA
      (avec l'arbre de l'hôte pour ce rôle). Chaque joueur garde ses âmes et ses arbres. */
-  const NET_VERSION = 14;   // 12 : bulle de la tourelle et brèches ; 13 : le Major et sa troupe ; 14 : ses ordres
+  const NET_VERSION = 15;   // 12 : bulle de la tourelle et brèches ; 13 : le Major et sa troupe ; 14 : ses ordres ; 15 : les deux ordres sur R
   // Deux héros sur trois par partie : coop.roles[r] = place du joueur, 'ia', ou 'absent' (le héros qui ne joue pas)
   const ROLES = ['samurai', 'soldier', 'major', 'invocateur'];
   const NOM_ROLE = { samurai: 'Le Rōnin', soldier: 'Le Soldat', major: 'Le Major', invocateur: "L'Invocateur" };
@@ -454,6 +459,13 @@ const UI = (() => {
     for (const k of Net.places) Net.send({ t: 'cfg', version: NET_VERSION, roles: coop.roles, place: k, hostName: monNom(), names }, k);
   }
 
+  // Pas de partie en ligne sans compte : les âmes de l'invité ne seraient gardées que dans ce navigateur.
+  let invitation = null;   // code du lien ?join=CODE, en attente de la connexion
+  function rejoindreInvitation() {
+    const code = invitation; invitation = null;
+    $('#coop-code').value = code; setScreen('coop'); coopJoin(code);
+  }
+
   function coopHost() {
     Sfx.init();
     coop.busy = true; coopStatus('Création du salon…');
@@ -464,6 +476,7 @@ const UI = (() => {
   }
 
   function coopJoin(code) {
+    if (!Compte.peutJouer) { invitation = String(code || '').trim().toUpperCase() || null; setScreen('compte'); return; }
     Sfx.init();
     pleinEcran();   // la partie de l'invité démarre sur un message de l'hôte : le plein écran doit être demandé ici, au toucher
     coop.busy = true; coopStatus('Connexion…');
@@ -588,7 +601,7 @@ const UI = (() => {
       'La recharge part dès l\'invocation : si elle est plus courte que la durée, vous avez plusieurs exemplaires à la fois.',
       'Réserves cumule les recharges : gardez vos invocations pour la brèche la plus dangereuse et lancez-les d\'un coup.',
       'Les gardiens ferment le couloir par où arrive la vague : deux suffisent à le boucher, les soldats tirent par-dessus.',
-      'R lance la troupe à l\'assaut, T la rappelle près de vous. Lâchez-la quand la horde est contenue, rappelez-la avant d\'être débordé.',
+      'R lance la troupe à l\'assaut, R encore la rappelle près de vous. Lâchez-la quand la horde est contenue, rappelez-la avant d\'être débordé.',
       'Autorité ne compte que si la troupe se bat près de vous (350 px) : restez au milieu du groupe.',
       'Le soigneur relève les héros à terre, même vous.',
       'Chaque invocation s\'améliore à part : mieux vaut deux arbres solides que quatre arbres timides.',
@@ -1039,11 +1052,12 @@ const UI = (() => {
     });
     // compte obligatoire : on attend la connexion (et la reprise de la progression en ligne) avant le menu
     $('#compte-chip').addEventListener('click', () => setScreen('compte'));
-    setScreen('compte');
-    Compte.demarrer(() => setScreen('menu'));
-    // lien d'invitation : ?join=CODE
+    // lien d'invitation (?join=CODE) : le salon ne s'ouvre qu'une fois le compte prêt. Avant le 19/12/2026 il s'ouvrait tout de suite :
+    // un invité non connecté jouait sans compte et ne gardait presque rien.
     const jm = /[?&]join=([A-Za-z0-9]{5})/.exec(location.search);
-    if (jm) { $('#coop-code').value = jm[1].toUpperCase(); setScreen('coop'); coopJoin(jm[1]); }
+    if (jm) invitation = jm[1].toUpperCase();
+    setScreen('compte');
+    Compte.demarrer(() => { if (invitation) rejoindreInvitation(); else if (screen === 'compte') setScreen('menu'); });
   }
 
   return { init, setScreen, compteChange, get screen() { return screen; } };

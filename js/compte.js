@@ -18,6 +18,8 @@ const Compte = (() => {
   const local = location.protocol === 'file:' || /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
   const st = { sb: null, user: null, pseudo: '', etat: 'demarrage', message: '', enLigne: null, envoiT: null, envoiEnCours: false, sansCompte: false };
   let surPret = null;
+  let changements = 0;     // compte les changements, pour savoir s'il y en a eu pendant un envoi
+  const DELAI_ENVOI = 8000, DELAI_REPRISE = 20000;
 
   const lireSync = () => { try { return JSON.parse(localStorage.getItem(SYNC_KEY)) || {}; } catch (e) { return {}; } };
   const ecrireSync = o => { try { localStorage.setItem(SYNC_KEY, JSON.stringify(o)); } catch (e) { /* stockage indisponible */ } };
@@ -27,6 +29,20 @@ const Compte = (() => {
     let n = 0;
     try { for (const k in paquet.data) if (/^dernier-rempart-save-v1/.test(k)) { const d = JSON.parse(paquet.data[k]); n += (d.totals && d.totals.souls) || d.souls || 0; } } catch (e) { /* copie abîmée */ }
     return n;
+  }
+
+  /* Âmes gagnées sans compte (invité arrivé par un lien avant le 19/12/2026) alors que le compte a déjà une progression :
+     on garde la plus avancée des deux et on y ajoute les âmes gagnées dans l'autre. Une seule fois : la copie est ensuite reliée. */
+  function reunir(a, b) {
+    const pa = progres(a), pb = progres(b);
+    const base = JSON.parse(JSON.stringify(pa >= pb ? a : b)), plus = Math.min(pa, pb);
+    if (!plus || pa === pb) return base;           // rien à ajouter, ou la même progression des deux côtés
+    const k = 'dernier-rempart-save-v1' in base.data ? 'dernier-rempart-save-v1' : Object.keys(base.data).find(x => /^dernier-rempart-save-v1/.test(x));
+    const d = JSON.parse(base.data[k]);
+    d.souls = (d.souls || 0) + plus;
+    d.totals = Object.assign({}, d.totals, { souls: ((d.totals && d.totals.souls) || 0) + plus });
+    base.data[k] = JSON.stringify(d);
+    return base;
   }
 
   function pret() { if (surPret) { const f = surPret; surPret = null; f(); } }
@@ -43,8 +59,10 @@ const Compte = (() => {
     st.sb = window.supabase.createClient(ACCES_URL, ACCES_CLE, {
       auth: { storageKey: ACCES_STOCKAGE, persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
     });
-    st.sb.auth.onAuthStateChange(ev => {
+    st.sb.auth.onAuthStateChange((ev, session) => {
       if (ev === 'SIGNED_OUT' && st.user) { st.user = null; st.etat = 'deconnecte'; UI.compteChange(); }
+      // accès créé ou connexion faite dans un autre onglet (site du vaisseau) : on continue ici sans ressaisir le mot de passe
+      if (ev === 'SIGNED_IN' && session && session.user && !st.user && st.etat === 'deconnecte') setTimeout(() => { if (!st.user && st.etat === 'deconnecte') connecte(session.user); }, 0);
     });
     st.sb.auth.getSession().then(({ data }) => {
       const s = data && data.session;
@@ -94,11 +112,11 @@ const Compte = (() => {
         if (sync.owner && !memeJoueur) Save.resetAll();
         ecrireSync({ owner: user.id, syncedAt: null, dirty: true });
         await envoyerMaintenant();
-      } else if (!sync.owner && progres(SaveGuard.export()) > progres(row.data)) {
-        // progression locale jamais reliée à un compte, et plus avancée que la copie en ligne (par exemple vide,
-        // créée en ouvrant le jeu ailleurs) : on garde la plus avancée au lieu de l'écraser
+      } else if (!sync.owner && progres(SaveGuard.export()) > 0) {
+        // progression locale jamais reliée à un compte : on la réunit à la copie en ligne au lieu d'en perdre une
+        const tout = reunir(SaveGuard.export(), row.data);
         ecrireSync({ owner: user.id, syncedAt: row.updated_at, dirty: true });
-        await envoyerMaintenant();
+        if (SaveGuard.apply(tout)) { st.etat = 'rechargement'; UI.compteChange(); setTimeout(() => location.reload(), 400); return; }
       } else if (memeJoueur && sync.syncedAt === row.updated_at && sync.dirty) {
         await envoyerMaintenant();                       // parties jouées hors ligne depuis la dernière synchro
       } else if (!memeJoueur || sync.syncedAt !== row.updated_at) {
@@ -118,19 +136,26 @@ const Compte = (() => {
 
   // appelé par Save.save() : on note qu'il y a du neuf et on envoie quelques secondes plus tard
   function modifie() {
+    changements++;
     const s = lireSync();
     if (!s.dirty) { s.dirty = true; ecrireSync(s); }
-    if (!st.user) return;
-    clearTimeout(st.envoiT);
-    st.envoiT = setTimeout(envoyerMaintenant, 8000);
+    programmer(DELAI_ENVOI);
+  }
+  // Un envoi déjà prévu n'est pas repoussé : en pleine partie tout change sans arrêt, et rien ne partait avant la fin.
+  function programmer(delai) {
+    if (!st.user || st.envoiT) return;
+    const enPartie = typeof Game !== 'undefined' && Game.R;
+    st.envoiT = setTimeout(envoyerMaintenant, enPartie ? Math.max(delai, 30000) : delai);
   }
 
   async function envoyerMaintenant() {
-    clearTimeout(st.envoiT);
-    if (!st.user || !st.sb || st.envoiEnCours) return;
+    clearTimeout(st.envoiT); st.envoiT = null;
+    if (!st.user || !st.sb) return;
+    if (st.envoiEnCours) { st.encore = true; return; }   // on renverra la suite dès que l'envoi en cours est fini
     const s = lireSync();
     if (!s.dirty && s.syncedAt) return;
-    st.envoiEnCours = true;
+    st.envoiEnCours = true; st.encore = false;
+    let rate = false, avant = changements;
     try {
       // La copie en ligne a-t-elle changé ailleurs (autre appareil) depuis notre dernière synchro ? Alors on ne l'écrase pas :
       // c'est elle qu'on reprend (sinon un vieil onglet fermé effacerait la progression faite sur un autre appareil).
@@ -138,6 +163,7 @@ const Compte = (() => {
       if (e1) throw e1;
       if (enLigne && s.syncedAt && enLigne.updated_at !== s.syncedAt) {
         st.envoiEnCours = false;
+        if (typeof Game !== 'undefined' && Game.R) return;   // en pleine partie on ne touche à rien : réglé à la fin
         ecrireSync({ owner: st.user.id, syncedAt: enLigne.updated_at, dirty: false });
         st.message = 'Votre progression a avancé sur un autre appareil : elle est reprise ici.';
         if (!(typeof Game !== 'undefined' && Game.R) && SaveGuard.apply(enLigne.data)) { st.etat = 'rechargement'; UI.compteChange(); setTimeout(() => location.reload(), 400); }
@@ -146,16 +172,21 @@ const Compte = (() => {
       }
       Save.save(true);   // la copie locale à jour, sans relancer d'envoi
       const corps = SaveGuard.export();
+      avant = changements;
       const { data, error } = await st.sb.from('app_saves')
         .upsert({ user_id: st.user.id, app: APP_ID, data: corps, updated_at: new Date().toISOString() }, { onConflict: 'user_id,app' })
         .select('updated_at').single();
       if (error) throw error;
-      ecrireSync({ owner: st.user.id, syncedAt: data.updated_at, dirty: false });
+      // ce qui a été gagné pendant l'envoi reste à envoyer
+      if (st.user) ecrireSync({ owner: st.user.id, syncedAt: data.updated_at, dirty: changements !== avant });
       st.enLigne = Date.now(); st.message = '';
     } catch (e) {
+      rate = true;
       st.message = 'Envoi en ligne impossible pour le moment : la partie reste gardée sur cet appareil.';
     }
     st.envoiEnCours = false;
+    if (rate) programmer(DELAI_REPRISE);                       // coupure : on réessaie tout seul
+    else if (changements !== avant) { if (st.encore) envoyerMaintenant(); else programmer(DELAI_ENVOI); }
     UI.compteChange();
   }
 
