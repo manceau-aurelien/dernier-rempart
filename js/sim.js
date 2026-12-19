@@ -20,6 +20,7 @@ function makePlayer(id, cls, levels, x, y, local, ai) {
     p.grenades = st.grenades ? st.grenades.start : 0;
     p.weapon = bestWeapon(p);
   }
+  if (cls === 'major') { p.ammo.pistol = Infinity; Major.debut(p); }
   return p;
 }
 
@@ -34,7 +35,7 @@ function newRun(cfg) {
     t: 0, wave: sw - 1, phase: 'break', breakT: 4, waveT: 0, normalTotal: 0, spawned: 0, killedWave: 0, spawnT: 0,
     bossesPending: 0, bossT: 0, startWave: sw, cleared: sw - 1, carry: 0, left: 0,
     players: [], zombies: [], zmap: new Map(), bullets: [], eproj: [], particles: [], decals: [], orbs: [], crates: [], fx: [], texts: [],
-    turrets: [], grenades: [], bombs: [],
+    turrets: [], grenades: [], bombs: [], fumees: [],
     kills: 0, nextId: 1, crateT: 9, over: false, overT: 0, banner: null, hintT: 10,
     cam: { x: c.x, y: c.y, shake: 0 },
     level: 1, xp: 0, dmgMult: 1, levelFlash: 0, combo: 0, comboT: 0, comboBest: 0, furyT: 0,
@@ -458,7 +459,8 @@ function updatePlayer(p, dt) {
   if (p.down) {
     // un coéquipier debout à proximité relève le joueur à terre
     const helper = R.players.find(q => q !== p && !q.down && !q.gone && dist2(q.x, q.y, p.x, p.y) < 80 * 80);
-    p.reviveT = helper ? p.reviveT + dt : Math.max(0, p.reviveT - dt * 0.5);
+    const vitesse = (helper ? 1 : 0) + Major.releve(p);   // un soigneur du Major relève aussi, seul ou avec le coéquipier
+    p.reviveT = vitesse ? p.reviveT + dt * vitesse : Math.max(0, p.reviveT - dt * 0.5);
     if (p.reviveT >= 3) {
       p.down = false; p.reviveT = 0; p.hp = p.maxHp * 0.45; p.invuln = 2.5;
       near(p.x, p.y, 200, z => {
@@ -480,6 +482,7 @@ function updatePlayer(p, dt) {
   }
   if (st.regen && p.hp < p.maxHp) p.hp = Math.min(p.maxHp, p.hp + st.regen * dt);
   if (p.cls === 'samurai') updateSamurai(p, st, dt, inp);
+  else if (p.cls === 'major') Major.updateHeros(p, st, dt, inp);
   else updateSoldier(p, st, dt, inp);
   inp.pressed = {};
 }
@@ -835,6 +838,13 @@ function hurtPlayer(p, dmg, srcX, srcY) {
   if (st.dodge && Math.random() < st.dodge) { fx('text', p.x, p.y - 26, 'ESQUIVE', '#9fe8ff', 1, 0.8); p.invuln = 0.15; return; }
   dmg *= st.dmgTaken;
   if (p.ultT > 0 && st.ult) dmg *= st.ult.dmgTakenMult || 0.4;
+  if (R.allies.length) dmg *= Major.couvert(p);          // à couvert d'un gardien
+  if (p.ecran > 0) {                                      // écran de protection du Major
+    const pris = Math.min(p.ecran, dmg);
+    p.ecran -= pris; dmg -= pris;
+    if (p.ecran <= 0) { p.ecranT = 0; fx('bullecasse', Math.round(p.x), Math.round(p.y), 26); }
+    if (dmg <= 0) return;
+  }
   p.hp -= dmg;
   fx('hurt', p.id, Math.round(dmg));
   if (p.sim && srcX !== undefined) {
@@ -842,6 +852,7 @@ function hurtPlayer(p, dmg, srcX, srcY) {
     p.x += dx / d * 4; p.y += dy / d * 4;
   }
   if (p.hp > 0) return;
+  if (R.allies.length && Major.ange(p)) return;
   if (st.second && !p.secondUsed) {
     p.secondUsed = true;
     p.hp = p.maxHp;
@@ -915,6 +926,7 @@ function updateZombies(dt) {
     });
   }
   Cartes.barbeles();
+  if (R.fumees.length) Major.ralentir();
   const p0 = ps[0], p1 = ps[1];
   const dist = World.dist, nextT = World.nextT;
   const decay = Math.exp(-5 * dt);
@@ -943,7 +955,7 @@ function updateZombies(dt) {
     let versSoldat = false;
     if (R.allies.length) {
       const al = Cartes.soldatAttirant(z);
-      if (al) { const ad = Math.hypot(al.x - z.x, al.y - z.y) || 1; if (ad < d) { dx = al.x - z.x; dy = al.y - z.y; d = ad; versSoldat = true; } }
+      if (al) { const ad = Math.hypot(al.x - z.x, al.y - z.y) || 1; if (ad < d || al.tr === 3) { dx = al.x - z.x; dy = al.y - z.y; d = ad; versSoldat = true; } }
     }
     const nx = dx / d, ny = dy / d;
     if (sf > 0) z.wob += zdt * (z.speed / 12);
@@ -1018,7 +1030,7 @@ function updateZombies(dt) {
           if (z.windup <= 0) {
             fx('slam', Math.round(z.x), Math.round(z.y), rayon);
             for (const q of ps) if (Math.hypot(q.x - z.x, q.y - z.y) < rayon + q.r) hurtPlayer(q, z.dmg * (titan ? 1.2 : 0.8), z.x, z.y);
-            for (const a2 of R.allies) if (Math.hypot(a2.x - z.x, a2.y - z.y) < rayon + a2.r) a2.hp -= z.dmg;
+            for (const a2 of R.allies) if (Math.hypot(a2.x - z.x, a2.y - z.y) < rayon + a2.r) Cartes.blesserAllie(a2, z.dmg, z);
           }
         } else if (k !== 2) {
           z.slamT -= zdt;
@@ -1113,10 +1125,11 @@ function updateZombies(dt) {
     World.collide(z, z.r);
     if (R.walls.length) Cartes.collideBarriers(z, z.r, false);
     for (const a of R.allies) {
+      if (a.tr === 3 && Major.arreter(a, z)) continue;   // le bouclier d'un gardien : un mur
       const dx = z.x - a.x, dy = z.y - a.y, m = z.r + a.r;
       if (Math.abs(dx) > m || Math.abs(dy) > m) continue;
-      const d = Math.hypot(dx, dy);
-      if (d < m && d > 0.01) { const ov = m - d; z.x += dx / d * ov * 0.8; z.y += dy / d * ov * 0.8; a.x -= dx / d * ov * 0.2; a.y -= dy / d * ov * 0.2; }
+      const d = Math.hypot(dx, dy), recul = a.plante ? 0 : a.tr === 3 ? 0.04 : 0.2;   // un gardien planté ne bouge pas
+      if (d < m && d > 0.01) { const ov = m - d; z.x += dx / d * ov * (1 - recul); z.y += dy / d * ov * (1 - recul); a.x -= dx / d * ov * recul; a.y -= dy / d * ov * recul; }
     }
     for (let k = 0; k < ps.length; k++) {
       const p = ps[k];
@@ -1203,6 +1216,8 @@ function updateBullets(dt) {
     b.life -= dt;
     if (b.life <= 0) continue;
     if (World.solidAt(b.x, b.y)) { b.life = 0; splat(b.x, b.y); continue; }
+    // … ou sur le bouclier d'un gardien du Major (les jets du Fléau, sans dégâts propres, passent par-dessus)
+    if (!b.friendly && b.dmg && R.allies.length && Major.parer(b)) { b.life = 0; for (let i = 0; i < 5; i++) particle(b.x, b.y, rand(-90, 90), rand(-90, 90), 0.22, 2, '#b9cfe6'); continue; }
     // un crachat qui entre dans une bulle-bouclier s'y écrase
     if (!b.friendly && R.turrets.length) {
       const tb = bulleDe(b.x, b.y);

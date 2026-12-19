@@ -4,8 +4,9 @@
 const Save = (() => {
   const blank = () => ({
     v: 1, souls: 0, cls: 'samurai',
-    levels: { samurai: {}, soldier: {}, invocateur: {} },
-    best: { samurai: 0, soldier: 0, invocateur: 0 },
+    levels: { samurai: {}, soldier: {}, major: {}, invocateur: {} },
+    best: { samurai: 0, soldier: 0, major: 0, invocateur: 0 },
+    equipe: {},   // qui accompagne chaque classe (coéquipier IA, ou duo de héros pour l'Invocateur)
     totals: { kills: 0, runs: 0, souls: 0 },
     settings: { volume: 0.6, muted: false, dmgNumbers: true, shake: true, autoAim: false, autoAttack: false },
   });
@@ -125,6 +126,7 @@ const UI = (() => {
 
   let screen = 'menu';
   let treeCls = 'samurai';
+  let sousArbre = 'major';   // le Major a cinq arbres : celui qui est affiché
   let selected = null;
   let view = { x: 0, y: 0, s: 1 };
   const UX = 132, UY = 128, PAD = 90;
@@ -143,11 +145,30 @@ const UI = (() => {
   }
 
   /* ---------------- Menu principal ---------------- */
+  // Trois héros, deux par partie (le troisième rôle est l'Invocateur).
+  const HEROS = ['samurai', 'soldier', 'major'];
+  const NOM_COURT = { samurai: 'le Rōnin', soldier: 'le Soldat', major: 'le Major' };
+  const DUOS = [['samurai', 'soldier'], ['samurai', 'major'], ['soldier', 'major']];
+  function choixEquipe(cls) {
+    if (cls === 'invocateur') return DUOS.map(x => ({ v: x.join('+'), t: NOM_COURT[x[0]] + ' et ' + NOM_COURT[x[1]] }));
+    return HEROS.filter(h => h !== cls).map(h => ({ v: h, t: NOM_COURT[h] }));
+  }
+  function equipeDe(cls) {
+    const o = choixEquipe(cls), v = Save.d.equipe && Save.d.equipe[cls];
+    return o.some(x => x.v === v) ? v : o[0].v;
+  }
+  const majuscule = t => t.charAt(0).toUpperCase() + t.slice(1);
+
   function renderMenu() {
     const d = Save.d;
+    const eq = $('#equipe');
+    eq.innerHTML = '';
+    for (const x of choixEquipe(d.cls)) { const o = el('option'); o.value = x.v; o.textContent = majuscule(x.t) + ' (IA)'; eq.appendChild(o); }
+    eq.value = equipeDe(d.cls);
+    $('#equipe-lbl').textContent = d.cls === 'invocateur' ? 'Héros à protéger :' : 'Votre coéquipier :';
     $('#menu-souls').textContent = nf(d.souls);
     $('#menu-profile').textContent = Save.activeName;
-    for (const cls of ['samurai', 'soldier', 'invocateur']) {
+    for (const cls of ['samurai', 'soldier', 'major', 'invocateur']) {
       const card = document.querySelector('.class-card[data-cls="' + cls + '"]');
       card.classList.toggle('sel', d.cls === cls);
       card.querySelector('.best').textContent = d.best[cls] ? 'Record : vague ' + d.best[cls] : 'Jamais joué';
@@ -192,7 +213,7 @@ const UI = (() => {
     box.innerHTML = '';
     const items = Save.list().sort((a, b) => (b.active - a.active) || (b.lastPlayed - a.lastPlayed));
     for (const p of items) {
-      const best = [p.best.samurai ? 'Rōnin vague ' + p.best.samurai : '', p.best.soldier ? 'Soldat vague ' + p.best.soldier : ''].filter(Boolean).join(' · ') || 'Jamais jouée';
+      const best = [p.best.samurai ? 'Rōnin vague ' + p.best.samurai : '', p.best.soldier ? 'Soldat vague ' + p.best.soldier : '', p.best.major ? 'Major vague ' + p.best.major : ''].filter(Boolean).join(' · ') || 'Jamais jouée';
       const when = p.lastPlayed ? new Date(p.lastPlayed).toLocaleDateString('fr-FR') : '';
       const it = el('div', 'save-item' + (p.active ? ' active' : ''));
       const main = el('div', 'si-main');
@@ -287,9 +308,9 @@ const UI = (() => {
     const seed = (Math.random() * 2147483647) | 0;
     if (d.cls === 'invocateur') {
       Game.newRun({ mode: 'solo', seed, startWave, role: 'inv', me: 0, invLevels: d.levels.invocateur,
-        players: [{ cls: 'samurai', levels: d.levels.samurai, ai: true }, { cls: 'soldier', levels: d.levels.soldier, ai: true }] });
+        players: equipeDe('invocateur').split('+').map(h => ({ cls: h, levels: d.levels[h], ai: true })) });
     } else {
-      const mate = d.cls === 'samurai' ? 'soldier' : 'samurai';
+      const mate = equipeDe(d.cls);
       Game.newRun({ mode: 'solo', seed, startWave, invLevels: d.levels.invocateur,
         players: [{ cls: d.cls, levels: d.levels[d.cls] }, { cls: mate, levels: d.levels[mate], ai: true }], me: 0 });
     }
@@ -309,9 +330,11 @@ const UI = (() => {
   /* ---------------- Salon en ligne à trois ----------------
      Trois rôles : Rōnin, Soldat, Invocateur. Places : 0 = l'hôte, 1 et 2 = les invités. Un rôle sans joueur est tenu par l'IA
      (avec l'arbre de l'hôte pour ce rôle). Chaque joueur garde ses âmes et ses arbres. */
-  const NET_VERSION = 12;   // 18/12/2026 : bulle de la tourelle et brèches dans l'état
-  const ROLES = ['samurai', 'soldier', 'invocateur'];
-  const NOM_ROLE = { samurai: 'Le Rōnin', soldier: 'Le Soldat', invocateur: "L'Invocateur" };
+  const NET_VERSION = 14;   // 12 : bulle de la tourelle et brèches ; 13 : le Major et sa troupe ; 14 : ses ordres
+  // Deux héros sur trois par partie : coop.roles[r] = place du joueur, 'ia', ou 'absent' (le héros qui ne joue pas)
+  const ROLES = ['samurai', 'soldier', 'major', 'invocateur'];
+  const NOM_ROLE = { samurai: 'Le Rōnin', soldier: 'Le Soldat', major: 'Le Major', invocateur: "L'Invocateur" };
+  const duoActif = r => HEROS.filter(h => r && r[h] !== undefined && r[h] !== 'absent');
   const coop = { role: null, place: 0, roles: null, peers: {}, status: '', busy: false };
   // rôle tenu par une place (null : aucun)
   const roleDe = place => coop.roles ? ROLES.find(r => coop.roles[r] === place) || null : null;
@@ -324,11 +347,34 @@ const UI = (() => {
   function repartir() {
     const r = coop.roles || {};
     const hs = humains();
-    const res = { samurai: 'ia', soldier: 'ia', invocateur: 'ia' };
+    let duo = duoActif(r);
+    if (duo.length !== 2) duo = Save.d.cls === 'invocateur' ? equipeDe('invocateur').split('+') : [Save.d.cls, equipeDe(Save.d.cls)];
+    const res = { invocateur: 'ia' };
+    for (const h of HEROS) res[h] = duo.includes(h) ? 'ia' : 'absent';
     for (const h of hs) { const old = ROLES.find(x => r[x] === h); if (old && res[old] === 'ia') res[old] = h; }
     if (!ROLES.some(x => res[x] === 0)) res[ROLES.includes(Save.d.cls) && res[Save.d.cls] === 'ia' ? Save.d.cls : ROLES.find(x => res[x] === 'ia')] = 0;
     for (const h of hs) if (!ROLES.some(x => res[x] === h)) { const libre = ROLES.find(x => res[x] === 'ia'); if (libre) res[libre] = h; }
     coop.roles = res;
+  }
+
+  // L'hôte change les deux héros de la partie : celui qui sort cède sa place (joueur ou IA) à celui qui entre.
+  function changerDuo(duo) {
+    const avant = duoActif(coop.roles);
+    const sort = avant.filter(h => !duo.includes(h)), entre = duo.filter(h => !avant.includes(h));
+    entre.forEach((h, i) => { coop.roles[h] = coop.roles[sort[i]]; coop.roles[sort[i]] = 'absent'; });
+    sendCfg(); renderCoop();
+  }
+  // Un joueur prend un rôle libre : tenu par l'IA, ou héros absent (il remplace alors son héros, ou celui de l'IA). Vrai si accordé.
+  function prendreRole(place, role) {
+    const r = coop.roles, ancien = roleDe(place);
+    if (r[role] === 'ia') { r[role] = place; if (ancien) r[ancien] = 'ia'; return true; }
+    if (r[role] !== 'absent') return false;
+    if (HEROS.includes(ancien)) { r[ancien] = 'absent'; r[role] = place; return true; }
+    const ia = HEROS.find(h => r[h] === 'ia');
+    if (!ia) return false;
+    r[ia] = 'absent'; r[role] = place;
+    if (ancien) r[ancien] = 'ia';
+    return true;
   }
 
   // clic sur un rôle : il passe au joueur suivant, qui laisse son ancien rôle à l'ancien titulaire (ou à l'IA)
@@ -345,6 +391,7 @@ const UI = (() => {
 
   function nomPlace(place) {
     if (place === 'ia') return '🤖 IA';
+    if (place === 'absent') return 'Ne joue pas';
     if (place === coop.place) return '🧑 Vous';
     if (place === 0) return '👑 Hôte' + (coop.hostName ? ' (' + coop.hostName + ')' : '');
     const p = coop.peers[place];
@@ -367,12 +414,13 @@ const UI = (() => {
     box.innerHTML = '';
     for (const r of ROLES) {
       const who = coop.roles ? coop.roles[r] : 'ia';
-      const d = el('button', 'role' + (who === coop.place ? ' me' : '') + (who === 'ia' ? ' wait' : ''));
+      const d = el('button', 'role' + (who === coop.place ? ' me' : '') + (who === 'ia' ? ' wait' : '') + (who === 'absent' ? ' absent' : ''));
       d.innerHTML = '<div class="portrait ' + r + '">' + (r === 'invocateur' ? '🃏' : '') + '</div><b></b><span></span>';
       d.querySelector('b').textContent = NOM_ROLE[r];
       d.querySelector('span').textContent = nomPlace(who);
-      if (isHost) { d.title = 'Cliquer pour donner ce rôle à un autre joueur'; d.onclick = () => { Sfx.click(); tournerRole(r); }; }
-      else if (who === 'ia') {
+      if (isHost && who === 'absent') { d.title = 'Prendre ce héros'; d.onclick = () => { Sfx.click(); if (prendreRole(0, r)) { sendCfg(); renderCoop(); } }; }
+      else if (isHost) { d.title = 'Cliquer pour donner ce rôle à un autre joueur'; d.onclick = () => { Sfx.click(); tournerRole(r); }; }
+      else if (who === 'ia' || who === 'absent') {
         // un invité prend lui-même un rôle libre (tenu par l'IA) ; son ancien rôle revient à l'IA
         d.classList.add('libre'); d.title = 'Prendre ce rôle';
         d.onclick = () => { Sfx.click(); Net.send({ t: 'role', version: NET_VERSION, r }); };
@@ -384,6 +432,10 @@ const UI = (() => {
     $('#coop-share').hidden = !isHost;
     if (isHost) {
       $('#btn-coop-start').disabled = false;
+      const duo = $('#coop-duo');
+      duo.innerHTML = '';
+      for (const x of DUOS) { const o = el('option'); o.value = x.join('+'); o.textContent = majuscule(NOM_COURT[x[0]]) + ' et ' + NOM_COURT[x[1]]; duo.appendChild(o); }
+      duo.value = duoActif(coop.roles).join('+');
       const sel = $('#coop-wave'), cur = sel.value;
       sel.innerHTML = '';
       const best = Save.d.best[roleDe(0)] || 0;
@@ -434,10 +486,7 @@ const UI = (() => {
     const cfg = {
       t: 'start', version: NET_VERSION, seed: (Math.random() * 2147483647) | 0, startWave: parseInt($('#coop-wave').value, 10) || 1,
       roles: coop.roles,
-      players: [
-        { cls: 'samurai', levels: levelsDe('samurai'), ai: coop.roles.samurai === 'ia', place: coop.roles.samurai },
-        { cls: 'soldier', levels: levelsDe('soldier'), ai: coop.roles.soldier === 'ia', place: coop.roles.soldier },
-      ],
+      players: duoActif(coop.roles).map(h => ({ cls: h, levels: levelsDe(h), ai: coop.roles[h] === 'ia', place: coop.roles[h] })),
       invLevels: levelsDe('invocateur'),
     };
     for (const k of Net.places) Net.send(Object.assign({}, cfg, { place: k }), k);
@@ -450,8 +499,8 @@ const UI = (() => {
     if (Game.R) Game.quitRun();
     Save.d.totals.runs++;
     Save.save();
-    const role = ROLES.find(r => cfg.roles[r] === place) || 'samurai';
-    const me = role === 'invocateur' ? 0 : role === 'samurai' ? 0 : 1;
+    const role = ROLES.find(r => cfg.roles[r] === place) || cfg.players[0].cls;
+    const me = Math.max(0, cfg.players.findIndex(p => p.cls === role));   // l'Invocateur suit le premier héros
     Game.newRun({ mode, seed: cfg.seed, startWave: cfg.startWave, players: cfg.players, me, role: role === 'invocateur' ? 'inv' : 'heros',
       invLevels: cfg.invLevels, invAI: cfg.roles.invocateur === 'ia', places: cfg.roles });
     buildTouchButtons();
@@ -481,12 +530,7 @@ const UI = (() => {
           if (screen === 'coop') renderCoop();
         } else if (m.t === 'role' && coop.role === 'host') {
           // un invité demande un rôle : accordé s'il est libre (tenu par l'IA)
-          if (ROLES.includes(m.r) && coop.roles && coop.roles[m.r] === 'ia' && humains().includes(place)) {
-            const ancien = roleDe(place);
-            coop.roles[m.r] = place;
-            if (ancien) coop.roles[ancien] = 'ia';
-            Sfx.click();
-          }
+          if (ROLES.includes(m.r) && coop.roles && humains().includes(place) && prendreRole(place, m.r)) Sfx.click();
           sendCfg(); renderCoop();
         } else if (m.t === 'cfg' && coop.role === 'guest') {
           coop.roles = m.roles; coop.place = m.place; coop.hostName = m.hostName;
@@ -540,6 +584,14 @@ const UI = (() => {
       'Le dernier rang de chaque compétence coûte très cher mais offre un bond de puissance massif (comme l\'arrêt total du temps pour la Stase).',
       'Moisson de Ki rend de l\'énergie à chaque zombie tué : indispensable face aux grandes hordes.',
       'Le Pas du vent rend invulnérable pendant le bond : parfait pour franchir une brèche envahie.',
+    ] : sum.cls === 'major' ? [
+      'La recharge part dès l\'invocation : si elle est plus courte que la durée, vous avez plusieurs exemplaires à la fois.',
+      'Réserves cumule les recharges : gardez vos invocations pour la brèche la plus dangereuse et lancez-les d\'un coup.',
+      'Les gardiens ferment le couloir par où arrive la vague : deux suffisent à le boucher, les soldats tirent par-dessus.',
+      'R lance la troupe à l\'assaut, T la rappelle près de vous. Lâchez-la quand la horde est contenue, rappelez-la avant d\'être débordé.',
+      'Autorité ne compte que si la troupe se bat près de vous (350 px) : restez au milieu du groupe.',
+      'Le soigneur relève les héros à terre, même vous.',
+      'Chaque invocation s\'améliore à part : mieux vaut deux arbres solides que quatre arbres timides.',
     ] : [
       'Vous commencez avec très peu de munitions lourdes : utilisez le pistolet et cherchez vite les caisses dans les ruines !',
       'Dans un couloir, la horde se tasse : le fusil à pompe, le lance-flammes et les grenades (qui passent par-dessus les murs) y font des ravages.',
@@ -564,6 +616,12 @@ const UI = (() => {
       if (st.dash) defs.push({ a: 'mobility', icon: '🍃', name: 'Bond' });
       if (st.stasis) defs.push({ a: 'special', icon: '⏳', name: 'Stase' });
       if (st.ult) defs.push({ a: 'ultimate', icon: '⚔️', name: 'Tempête' });
+    } else if (me.cls === 'major') {
+      TROUPES.forEach((D, i) => { if (st.troupe[i].ok) defs.push({ a: 'w' + i, icon: D.icone, name: D.nom }); });
+      defs.push({ a: 'ordre', icon: '🛡️', name: 'Prudence' });   // un seul bouton : il bascule d'un ordre à l'autre
+      if (st.ecran) defs.push({ a: 'secondary', icon: '🔰', name: 'Écran' });
+      if (st.roll) defs.push({ a: 'mobility', icon: '💨', name: 'Repli' });
+      if (st.fumigene) defs.push({ a: 'special', icon: '🌫️', name: 'Fumée' });
     } else {
       if (st.grenades) defs.push({ a: 'secondary', icon: '🧨', name: 'Grenade' });
       if (st.roll) defs.push({ a: 'mobility', icon: '🤸', name: 'Roulade' });
@@ -571,6 +629,7 @@ const UI = (() => {
       if (st.turret) defs.push({ a: 'ultimate', icon: '🗼', name: 'Tourelle' });
       defs.push({ a: 'swap', icon: '🔄', name: 'Arme' });
     }
+    box.classList.toggle('nombreux', defs.length > 6);
     for (const d of defs) {
       const b = el('button', 'tbtn', '<span class="ti">' + d.icon + '</span><span class="tn">' + d.name + '</span><span class="tc"></span>');
       b.dataset.a = d.a;
@@ -597,6 +656,12 @@ const UI = (() => {
         if (a === 'special' && p.stasisCd > 0) { ready = false; txt = Math.ceil(p.stasisCd) + ' s'; }
         if (a === 'ultimate' && p.ultCd > 0) { ready = false; txt = Math.ceil(p.ultCd) + ' s'; }
         if (a === 'secondary' && p.pushCd > 0) ready = false;
+      } else if (p.cls === 'major') {
+        if (a === 'ordre') { const A = p.ordre === 'assaut'; b.querySelector('.ti').textContent = A ? '⚔️' : '🛡️'; b.querySelector('.tn').textContent = A ? 'Assaut' : 'Prudence'; }
+        if (a[0] === 'w') { const c = p.tr[+a[1]]; ready = c.n > 0; txt = ready ? (st.charges > 1 ? c.n : '') : Math.ceil(c.t); }
+        if (a === 'mobility') { ready = p.rollCd <= 0; txt = ready ? '' : Math.ceil(p.rollCd); }
+        if (a === 'secondary') { ready = p.ecranCd <= 0; txt = ready ? '' : Math.ceil(p.ecranCd); }
+        if (a === 'special') { ready = p.fumCd <= 0; txt = ready ? '' : Math.ceil(p.fumCd); }
       } else {
         if (a === 'secondary') { ready = p.grenades > 0; txt = p.grenades; }
         if (a === 'mobility') { ready = p.rollCd <= 0; txt = ready ? '' : Math.ceil(p.rollCd); }
@@ -619,8 +684,23 @@ const UI = (() => {
     return Save.d.souls >= nodeCost(n, l) ? 'buy' : 'poor';
   }
 
+  // Sous-onglets du Major (un arbre pour lui, un par invocation) ; les autres classes n'en ont pas.
+  function renderSousArbres(T, lv) {
+    const box = $('#tree-sous');
+    box.hidden = !T.arbres;
+    box.innerHTML = '';
+    for (const a of T.arbres || []) {
+      const ns = T.nodes.filter(n => n.arbre === a.id), tot = ns.reduce((s, n) => s + n.max, 0), pris = ns.reduce((s, n) => s + (lv[n.id] || 0), 0);
+      const b = el('button', a.id === sousArbre ? 'sel' : '', a.icon + ' ' + a.name + '<small>' + pris + '/' + tot + '</small>');
+      b.onclick = () => { sousArbre = a.id; selected = null; renderTree(true); };
+      box.appendChild(b);
+    }
+  }
+
   function renderTree(recenter) {
-    const T = TREES[treeCls];
+    const entier = TREES[treeCls];
+    renderSousArbres(entier, Save.d.levels[treeCls]);
+    const T = entier.arbres ? { byId: entier.byId, nodes: entier.nodes.filter(n => n.arbre === sousArbre), branches: entier.branches.filter(b => b.arbre === sousArbre) } : entier;
     const lv = Save.d.levels[treeCls];
     $('#tree-souls').textContent = nf(Save.d.souls);
     document.querySelectorAll('.tree-tab').forEach(t => t.classList.toggle('sel', t.dataset.cls === treeCls));
@@ -881,6 +961,8 @@ const UI = (() => {
       Save.d.cls = c.dataset.cls; Save.save(); renderMenu();
     }));
     $('#btn-play').addEventListener('click', startGame);
+    $('#equipe').addEventListener('change', e => { Save.d.equipe = Object.assign({}, Save.d.equipe, { [Save.d.cls]: e.target.value }); Save.save(); });
+    $('#coop-duo').addEventListener('change', e => changerDuo(e.target.value.split('+')));
     $('#btn-tree').addEventListener('click', () => { Sfx.init(); treeCls = TREES[Save.d.cls] ? Save.d.cls : 'samurai'; selected = null; $('#scr-tree').dataset.from = 'menu'; setScreen('tree'); });
     bindNet();
     $('#btn-coop').addEventListener('click', () => { Sfx.init(); setScreen(Compte.peutJouer ? 'coop' : 'compte'); });

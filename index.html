@@ -48,6 +48,13 @@
           <p class="desc">Son pistolet ne manque jamais de balles. Pompe, fusil d'assaut, lance-flammes, lance-grenades et mitrailleuse commencent presque à sec et se rechargent avec les <b>caisses de munitions</b> dispersées dans le labyrinthe.</p>
           <p class="meta"><span class="best"></span> · <span class="spent"></span></p>
         </button>
+        <button class="class-card" data-cls="major">
+          <div class="portrait major"></div>
+          <h2>Le Major</h2>
+          <p class="tag">Chef de groupe : sa troupe se bat pour lui</p>
+          <p class="desc">Seul, il est faible. Il invoque des <b>soldats</b>, des <b>cogneurs</b>, des <b>gardiens</b> et des <b>soigneurs</b> qui se battent d'eux-mêmes et le protègent. Cinq arbres : le sien, et un par invocation.</p>
+          <p class="meta"><span class="best"></span> · <span class="spent"></span></p>
+        </button>
         <button class="class-card" data-cls="invocateur">
           <div class="portrait invocateur">🃏</div>
           <h2>L'Invocateur</h2>
@@ -55,6 +62,10 @@
           <p class="desc">Il survole le labyrinthe et protège les deux héros (joués par l'IA). Il pioche des cartes, les <b>fusionne</b> pour les faire évoluer (bois → béton → acier) et les pose : <b>murs</b> qui bouchent un couloir, <b>soldats</b> qui esquivent en tirant, <b>frappes</b> de la grenade à l'ogive nucléaire.</p>
           <p class="meta"><span class="best"></span> · <span class="spent"></span></p>
         </button>
+      </div>
+      <div class="start-row">
+        <label for="equipe" id="equipe-lbl">Avec :</label>
+        <select id="equipe"></select>
       </div>
       <div id="start-row" class="start-row">
         <label for="start-wave">Départ :</label>
@@ -78,12 +89,14 @@
       <div class="tree-tabs">
         <button class="tree-tab" data-cls="samurai">Rōnin</button>
         <button class="tree-tab" data-cls="soldier">Soldat</button>
+        <button class="tree-tab" data-cls="major">Major</button>
         <button class="tree-tab" data-cls="invocateur">Invocateur</button>
       </div>
       <div class="tree-souls">👻 <span id="tree-souls">0</span></div>
       <button id="btn-tree-reset" class="btn small ghost" title="Rend toutes les âmes investies">↺ Réinitialiser</button>
       <button id="btn-tree-play" class="btn small primary">▶ Jouer</button>
     </div>
+    <div id="tree-sous" class="tree-sous" hidden></div>
     <div id="tree-view"><div id="tree-inner"></div></div>
     <aside id="tree-detail"></aside>
   </section>
@@ -100,7 +113,7 @@
   <section id="scr-coop" class="screen overlay solid">
     <div class="panel wide coop">
       <h2>👥 Coop en ligne</h2>
-      <p class="coop-intro">Jusqu'à trois joueurs, chacun sur son écran : <b>le Rōnin</b>, <b>le Soldat</b> et <b>l'Invocateur</b>. Un rôle sans joueur est tenu par l'IA. Chacun garde ses âmes et ses arbres. Si les deux héros tombent, la partie s'arrête.</p>
+      <p class="coop-intro">Jusqu'à trois joueurs, chacun sur son écran : deux héros parmi <b>le Rōnin</b>, <b>le Soldat</b> et <b>le Major</b>, plus <b>l'Invocateur</b>. Un rôle sans joueur est tenu par l'IA. Chacun garde ses âmes et ses arbres. Si les deux héros tombent, la partie s'arrête.</p>
       <button id="btn-coop-profile" class="profile-chip" title="Changer de partie">📁 Partie utilisée : <b id="coop-profile">Ma partie</b> <span>changer</span></button>
       <div id="coop-idle" class="coop-idle">
         <button id="btn-coop-host" class="btn primary big">Créer une partie</button>
@@ -117,6 +130,7 @@
         <p id="coop-guest-tip" class="coop-astuce" hidden>Cliquez sur un rôle tenu par l'IA pour le prendre. L'hôte peut aussi échanger les rôles.</p>
         <div id="coop-host-ctl" class="coop-host-ctl">
           <span class="coop-astuce">Cliquez sur un rôle pour le donner à un autre joueur.</span>
+          <label>Héros : <select id="coop-duo"></select></label>
           <label>Départ : <select id="coop-wave"></select></label>
           <button id="btn-coop-start" class="btn primary big" disabled>▶ Lancer la partie</button>
         </div>
@@ -194,10 +208,11 @@
   <script src="save-guard.js"></script>
   <script>
     // Sauvegarde renforcée : pas d'écrasement par un vieil onglet, copies de secours, export / import.
-    SaveGuard.protect({ app: 'dernier-rempart', name: 'Le Dernier Rempart', prefixes: ['dernier-rempart-save-v1', 'dernier-rempart-profiles-v1'], canReload: () => !(typeof Game !== 'undefined' && Game.R) && !(typeof Net !== 'undefined' && Net.connected) });
+    SaveGuard.protect({ app: 'dernier-rempart', name: 'Le Dernier Rempart', prefixes: ['dernier-rempart-save-v1', 'dernier-rempart-profiles-v1'], canReload: () => !(typeof Game !== 'undefined' && Game.R) && !(typeof Net !== 'undefined' && (Net.connected || Net.role)) });
   </script>
   <script src="js/data.js"></script>
   <script src="js/arbre-invocateur.js"></script>
+  <script src="js/arbre-major.js"></script>
   <script src="js/audio.js"></script>
   <script src="js/sprites.js"></script>
   <script src="js/world.js"></script>
@@ -205,6 +220,7 @@
   <script src="js/sim.js"></script>
   <script src="js/ia.js"></script>
   <script src="js/cartes.js"></script>
+  <script src="js/major.js"></script>
   <script src="js/ia-invocateur.js"></script>
   <script src="js/invui.js"></script>
   <script src="js/render.js"></script>

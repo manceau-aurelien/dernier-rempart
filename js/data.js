@@ -370,6 +370,9 @@ function computeStats(cls, levels) {
       vuln: L('stasis_shatter') >= 5 ? 0.8 : 0.1 * L('stasis_shatter'),
       drain: L('stasis_drain') >= 4 ? 1.8 : 0.3 * L('stasis_drain'),
     } : null;
+  } else if (cls === 'major') {
+    common();
+    computeMajor(s, L);   // arbre-major.js
   } else {
     common();
     s.maxHp = 120 + (L('body_hp') >= 15 ? 400 : 18 * L('body_hp'));

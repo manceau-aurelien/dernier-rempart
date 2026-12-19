@@ -29,14 +29,17 @@ function packPlayer(p) {
   const a = [r1(p.x), r1(p.y), Math.round(p.angle * 100) / 100, p.moving ? 1 : 0, p.dash ? 1 : 0, p.down ? 1 : 0, p.gone ? 1 : 0, WEAPON_ORDER.indexOf(p.weapon)];
   for (const f of PF) a.push(r1(p[f]));
   if (p.cls === 'soldier') for (const k of WEAPON_ORDER) a.push(p.ammo[k] === Infinity ? -1 : p.ammo[k]);
+  if (p.cls === 'major') { a.push(r1(p.ecran), r1(p.ecranT), r1(p.ecranCd), r1(p.fumCd), p.ordre === 'assaut' ? 1 : 0); for (const c of p.tr) a.push(c.n, r1(c.t)); }
   return a;
 }
+// le héros tenu par une place en ligne (trois héros possibles, deux par partie)
+const herosDe = place => { const P = R.places || {}; return R.players.findIndex(p => P[p.cls] === place); };
 
 // Ce que voit chaque invité : son héros, ou la caméra de l'Invocateur.
 function vueInvite(place) {
   const P = R.places || {};
-  if (place === P.samurai) return R.players[0];
-  if (place === P.soldier) return R.players[1];
+  const h = herosDe(place);
+  if (h >= 0) return R.players[h];
   if (place === P.invocateur) return R.invCam || R.players[0];
   return null;
 }
@@ -46,7 +49,8 @@ function packRempart() {
   const f = v => Math.round(clamp(v, 0, 1) * 1000);
   return {
     w: R.walls.map(w => [w.id, w.rang, w.tiles, f(w.hp / w.maxHp), f(w.vie / w.maxVie), w.coup > 0 ? 1 : 0]),
-    al: R.allies.map(a => [Math.round(a.x), Math.round(a.y), Math.round(a.angle * 100) / 100, a.rang, f(a.hp / a.maxHp), f(a.vie / a.maxVie), a.muzzle > 0 ? 1 : 0, a.hurtT > 0 ? 1 : 0]),
+    al: R.allies.map(a => [Math.round(a.x), Math.round(a.y), Math.round(a.angle * 100) / 100, a.rang, f(a.hp / a.maxHp), f(a.vie / a.maxVie), a.muzzle > 0 ? 1 : 0, a.hurtT > 0 ? 1 : 0, a.tr || 0, a.own || 0, a.coupT > 0 ? 1 : 0, a.id]),
+    fm: R.fumees.map(z => [Math.round(z.x), Math.round(z.y), z.r, r1(z.t), z.max]),
     zo: R.zones.map(z => [Math.round(z.x), Math.round(z.y), Math.round(z.r), r1(z.t), r1(z.max)]),
     sk: R.strikes.map(s => [s.rang, Math.round(s.x), Math.round(s.y), r1(s.t), r1(s.max)]),
     fl: r1(R.flash || 0),
@@ -135,8 +139,7 @@ function hostInput(m, place) {
     }
     return;
   }
-  const idx = place === P.samurai ? 0 : place === P.soldier ? 1 : -1;
-  const p = R.players[idx];
+  const p = R.players[herosDe(place)];
   if (!p || p.gone || p.isAI) return;
   const d = m.d;
   if (!Array.isArray(d) || d.length !== 8 || !d.every(Number.isFinite)) return;
@@ -249,14 +252,16 @@ function applyRempart(rp, ih) {
   R.wallAt.fill(0); R.wallMap.clear();
   for (const w of R.walls) { R.wallMap.set(w.id, w); for (const t of w.tiles) { R.wallAt[t] = w.id; tiles.add(t); } }
   // soldats : on garde les objets pour lisser leurs mouvements
-  const avant = R.allies;
-  R.allies = rp.al.map((a, i) => {
-    const o = avant[i] && avant[i].rang === a[3] && Math.hypot(avant[i].x - a[0], avant[i].y - a[1]) < 120 ? avant[i] : { x: a[0], y: a[1], r: CARTES.soldat[a[3] - 1].r };
+  const avant = new Map(R.allies.map(a => [a.id, a]));
+  R.allies = rp.al.map(a => {
+    const o = avant.get(a[11]) || { id: a[11], x: a[0], y: a[1], r: a[8] ? TROUPES[a[8] - 1].r : CARTES.soldat[a[3] - 1].r };
+    o.tr = a[8]; o.own = a[9]; o.coupT = a[10] ? 0.1 : 0;
     o.tx = a[0]; o.ty = a[1]; o.angle = a[2]; o.rang = a[3]; o.hp = a[4]; o.maxHp = 1000; o.vie = a[5]; o.maxVie = 1000;
     o.muzzle = a[6] ? 0.05 : 0; o.hurtT = a[7] ? 0.1 : 0;
     return o;
   });
   R.zones = rp.zo.map(a => ({ x: a[0], y: a[1], r: a[2], t: a[3], max: a[4] }));
+  R.fumees = (rp.fm || []).map(a => ({ x: a[0], y: a[1], r: a[2], t: a[3], max: a[4] }));
   R.strikes = rp.sk.map(a => ({ rang: a[0], x: a[1], y: a[2], t: a[3], max: a[4] }));
   R.flash = Math.max(R.flash || 0, rp.fl || 0);
   if (R.inv && rp.iv) { R.inv.nMain = rp.iv[0]; R.inv.charges = rp.iv[1]; R.inv.invocT = rp.iv[2]; R.invAI = !!rp.iv[3]; }
@@ -302,6 +307,11 @@ function applySnapshot(m) {
     PF.forEach((f, k) => { p[f] = a[8 + k]; });
     if ((p.local || (R.role === 'inv' && i === R.me)) && p.souls > oldSouls) hooks.onSouls && hooks.onSouls(p.souls - oldSouls);
     if (p.cls === 'soldier') WEAPON_ORDER.forEach((k, j) => { const v = a[8 + PF.length + j]; p.ammo[k] = v < 0 ? Infinity : v; });
+    if (p.cls === 'major') {
+      const b = a.slice(8 + PF.length);
+      p.ecran = b[0]; p.ecranT = b[1]; p.ecranCd = b[2]; p.fumCd = b[3]; p.ordre = b[4] ? 'assaut' : 'prudent';
+      p.tr.forEach((c, j) => { c.n = b[5 + j * 2]; c.t = b[6 + j * 2]; });
+    }
   });
 
   // zombies : interpolation entre deux instantanés ; un zombie qui disparaît à portée est mort
@@ -442,8 +452,7 @@ function peerLeft(place) {
   if (R.mode === 'host') {
     const P = R.places || {};
     if (place === P.invocateur) { R.invAI = true; FX.banner("L'INVOCATEUR EST PARTI", "L'IA reprend ses cartes", 3); evq.push(['banner', "L'INVOCATEUR EST PARTI", "L'IA reprend ses cartes", 3]); return; }
-    const idx = place === P.samurai ? 0 : place === P.soldier ? 1 : -1;
-    const p = R.players[idx];
+    const p = R.players[herosDe(place)];
     if (p && !p.isAI) {
       p.isAI = true; p.sim = true; p.skill = 0.8; p.inputAge = 0;
       fx('banner', CLASSES[p.cls].name.toUpperCase() + ' EST REPRIS PAR L\'IA', 'Son joueur s\'est déconnecté', 3);

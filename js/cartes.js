@@ -320,6 +320,7 @@ const Cartes = (() => {
 
   function updateSoldats(dt) {
     for (const a of R.allies) {
+      if (a.tr) continue;   // troupe du Major : major.js
       const C = CARTES.soldat[a.rang - 1];
       a.vie -= dt; a.muzzle = Math.max(0, a.muzzle - dt); a.hurtT = Math.max(0, a.hurtT - dt);
       if (a.hp <= 0 || a.vie <= 0) {
@@ -343,16 +344,21 @@ const Cartes = (() => {
     if (R.allies.some(a => a.mort)) R.allies = R.allies.filter(a => !a.mort);
   }
 
+  function blesserAllie(a, dmg, z) {
+    if (a.tr) Major.blesser(a, dmg, z);
+    else { a.hp -= dmg; a.hurtT = 0.2; }
+  }
+
   // Les zombies au contact frappent les soldats invoqués (appelé par updateZombies). Renvoie vrai s'ils sont occupés.
   function zombieContreSoldat(z, zdt) {
     for (const a of R.allies) {
       const dx = a.x - z.x, dy = a.y - z.y, m = z.r + a.r + 5;
-      if (Math.abs(dx) > m || Math.abs(dy) > m || dx * dx + dy * dy > m * m) continue;
+      if ((Math.abs(dx) > m || Math.abs(dy) > m || dx * dx + dy * dy > m * m) && !(a.tr === 3 && Major.auBouclier(a, z))) continue;
       z.atkT -= zdt;
       if (z.atkT <= 0) {
         z.atkT = z.d.atkCd;
-        if (R.inv && Math.random() < S().solEsquive) { if (audible(a.x, a.y) && Math.random() < 0.3) addText(a.x, a.y - 20, 'ESQUIVE', '#9fe8ff', 0.9, 0.6); }
-        else { a.hp -= z.dmg; a.hurtT = 0.2; }
+        if (!a.tr && R.inv && Math.random() < S().solEsquive) { if (audible(a.x, a.y) && Math.random() < 0.3) addText(a.x, a.y - 20, 'ESQUIVE', '#9fe8ff', 0.9, 0.6); }
+        else blesserAllie(a, z.dmg, z);
       }
       return true;
     }
@@ -360,9 +366,16 @@ const Cartes = (() => {
   }
   // un soldat tout proche attire les zombies qui passent
   function soldatAttirant(z) {
-    let best = null, bd = 130 * 130;
-    for (const a of R.allies) { const d = dist2(a.x, a.y, z.x, z.y); if (d < bd) { bd = d; best = a; } }
-    return best;
+    let best = null, bd = 130 * 130, prov = null, pd = 1e18;
+    for (const a of R.allies) {
+      const d = dist2(a.x, a.y, z.x, z.y);
+      if (a.tr === 3) { if (d < a.S.provoc * a.S.provoc && d < pd) { pd = d; prov = a; } }   // gardien : il provoque de loin
+      else if (d < bd && !(a.tr === 4 && d > 60 * 60)) { bd = d; best = a; }                  // soigneur : discret
+    }
+    if (!prov) return best;
+    // un gardien ne provoque que les zombies qui le voient (vérifié de temps en temps : des centaines de zombies par image)
+    if (z.provId !== prov.id || !(R.t - z.provT < 0.3)) { z.provId = prov.id; z.provT = R.t; z.provVu = World.los(z.x, z.y, prov.x, prov.y); }
+    return z.provVu ? prov : best;
   }
 
   /* ---------- frappes ---------- */
@@ -455,6 +468,7 @@ const Cartes = (() => {
     }
     if (R.walls.some(w => w.mort)) R.walls = R.walls.filter(w => !w.mort);
     updateSoldats(dt);
+    Major.update(dt);
     updateFrappes(dt);
     const I = R.inv;
     if (!I) return;
@@ -531,7 +545,8 @@ const Cartes = (() => {
 
   function dessinerSoldats(vis) {
     for (const a of R.allies) {
-      if (!vis(a.x, a.y, 40)) continue;
+      if (!vis(a.x, a.y, a.tr === 4 ? 260 : 40)) continue;
+      if (a.tr) { Major.dessiner(a); continue; }
       ctx.save(); ctx.translate(a.x, a.y);
       ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.beginPath(); ctx.ellipse(3, 5, a.r, a.r * 0.85, 0, 0, TAU); ctx.fill();
       ctx.fillStyle = 'rgba(120,255,140,0.18)'; ctx.beginPath(); ctx.arc(0, 0, a.r + 7, 0, TAU); ctx.fill();
@@ -588,6 +603,6 @@ const Cartes = (() => {
 
   return {
     newInv, reset, update, pioche, fusionner, peutFusionner, barbeles, defausser, invoquer, peutPoser, planMur, collideBarriers, murSolide, murDevant,
-    blesserMur, zombieContreSoldat, soldatAttirant, apresReconfig, dessinerMurs, dessinerZones, dessinerSoldats, dessinerApercu,
+    blesserMur, blesserAllie, zombieContreSoldat, soldatAttirant, apresReconfig, dessinerMurs, dessinerZones, dessinerSoldats, dessinerApercu,
   };
 })();

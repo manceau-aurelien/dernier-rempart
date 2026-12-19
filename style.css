@@ -356,3 +356,17 @@ button { font-family: inherit; color: inherit; }
   .inv-carte:hover { transform: none; }
   #inv-trash, #inv-cible { width: 40px; height: 40px; font-size: 18px; margin-bottom: 18px; }
 }
+
+/* ---------- le Major ---------- */
+.portrait.major { background: radial-gradient(circle at 40% 35%, #8a2c3a, #2a0f15); box-shadow: 0 0 0 2px #ffd75a55, 0 0 18px #ffd75a44; }
+.portrait.major::before { content: '⭐'; }
+@media (min-width: 900px) { .classes { grid-template-columns: repeat(2, 1fr); } }
+@media (min-width: 1250px) { .classes { grid-template-columns: repeat(4, 1fr); } .menu-wrap { width: min(1320px, 100%); } }
+.tree-sous { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 14px; background: rgba(40, 20, 24, 0.75); border-bottom: 1px solid var(--line); z-index: 2; }
+.tree-sous[hidden] { display: none; }
+.tree-sous button { border: 1px solid var(--line); background: rgba(255, 255, 255, 0.05); border-radius: 10px; padding: 6px 12px; font-weight: 700; font-size: 14px; cursor: pointer; color: var(--muted); }
+.tree-sous button.sel { border-color: #ffd75a; background: #7a2836; color: #fff; }
+.tree-sous button small { font-weight: 500; color: inherit; opacity: 0.75; margin-left: 4px; }
+.coop-roles .role.absent { opacity: 0.35; border-style: dashed; }
+/* le Major a jusqu'à sept boutons tactiles : trois colonnes sur un téléphone couché, pour ne pas couvrir la mini-carte */
+@media (max-height: 500px) { #touch-btns.nombreux { width: 190px; } }

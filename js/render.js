@@ -248,6 +248,7 @@ function render() {
   for (const t of R.turrets) drawTurret(t);
   Cartes.dessinerMurs(vis);
   Cartes.dessinerSoldats(vis);
+  if (R.fumees.length) Major.dessinerFumees(vis);
 
   // joueurs (ceux à terre d'abord)
   for (const q of R.players) if (!q.gone && q.down) drawDowned(q);
@@ -549,15 +550,17 @@ function drawFx(f) {
   }
 }
 
+const NOM_HUD = { samurai: '⚔️ Rōnin', soldier: '🎖️ Soldat', major: '⭐ Major' };
+
 function drawDowned(p) {
   ctx.save();
   ctx.translate(p.x, p.y);
   ctx.fillStyle = 'rgba(90,0,0,0.5)'; ctx.beginPath(); ctx.ellipse(0, 0, 26, 20, 0, 0, TAU); ctx.fill();
   ctx.rotate(1.2);
   ctx.globalAlpha = 0.75;
-  ctx.fillStyle = p.cls === 'samurai' ? '#1f2c48' : '#4a5a34';
+  ctx.fillStyle = p.cls === 'samurai' ? '#1f2c48' : p.cls === 'major' ? '#5a2630' : '#4a5a34';
   ctx.beginPath(); ctx.ellipse(0, 0, 17, 9, 0, 0, TAU); ctx.fill();
-  ctx.fillStyle = p.cls === 'samurai' ? '#9b7f45' : '#3c4a2a';
+  ctx.fillStyle = p.cls === 'samurai' ? '#9b7f45' : p.cls === 'major' ? '#7a1f2c' : '#3c4a2a';
   ctx.beginPath(); ctx.arc(14, 0, 8, 0, TAU); ctx.fill();
   ctx.globalAlpha = 1;
   ctx.rotate(-1.2);
@@ -678,6 +681,12 @@ function drawPlayer(p) {
     for (let i = 0; i < 8; i++) { const a = i * TAU / 8; ctx.beginPath(); ctx.moveTo(1, 0); ctx.lineTo(1 + Math.cos(a) * 12, Math.sin(a) * 12); ctx.stroke(); }
     ctx.fillStyle = '#5c4a26'; ctx.beginPath(); ctx.arc(1, 0, 2, 0, TAU); ctx.fill();
   } else {
+    const maj = p.cls === 'major';
+    if (p.ecran > 0) {   // écran de protection du Major
+      ctx.fillStyle = 'rgba(255,214,120,0.12)'; ctx.strokeStyle = 'rgba(255,224,150,' + (0.6 + 0.25 * Math.sin(R.t * 8)) + ')'; ctx.lineWidth = 2.5;
+      ctx.beginPath(); for (let i = 0; i < 6; i++) ctx.lineTo(Math.cos(i * TAU / 6 + R.t) * 26, Math.sin(i * TAU / 6 + R.t) * 26);
+      ctx.closePath(); ctx.fill(); ctx.stroke();
+    }
     if (p.adrenT > 0) {
       ctx.strokeStyle = 'rgba(255,90,60,' + (0.4 + Math.sin(R.t * 20) * 0.2) + ')'; ctx.lineWidth = 3;
       ctx.beginPath(); ctx.arc(0, 0, 22, 0, TAU); ctx.stroke();
@@ -696,21 +705,31 @@ function drawPlayer(p) {
       ctx.beginPath(); ctx.moveTo(6 + wlen + rec, 2); ctx.lineTo(6 + wlen + 16 + rec, 6); ctx.lineTo(6 + wlen + rec, 10); ctx.closePath(); ctx.fill();
       ctx.fillStyle = 'rgba(255,200,100,0.35)'; ctx.beginPath(); ctx.arc(6 + wlen + 6, 6, 14, 0, TAU); ctx.fill();
     }
-    ctx.fillStyle = '#4a5a34';
+    ctx.fillStyle = maj ? '#4a2a33' : '#4a5a34';
     ctx.beginPath(); ctx.ellipse(-2, 0, 10, 15, 0, 0, TAU); ctx.fill();
-    ctx.strokeStyle = '#1e2614'; ctx.lineWidth = 2; ctx.stroke();
-    ctx.fillStyle = '#5d6e40'; ctx.fillRect(-7, -9, 9, 18);
-    ctx.fillStyle = '#3a4628'; ctx.fillRect(-6, -7, 3, 4); ctx.fillRect(-6, 3, 3, 4);
+    ctx.strokeStyle = maj ? '#1d0e13' : '#1e2614'; ctx.lineWidth = 2; ctx.stroke();
+    if (maj) {   // manteau d'officier, épaulettes dorées
+      ctx.fillStyle = '#5f3741'; ctx.fillRect(-8, -8, 10, 16);
+      ctx.fillStyle = '#e0b550'; ctx.beginPath(); ctx.ellipse(-2, 13, 5, 3, 0, 0, TAU); ctx.ellipse(-2, -13, 5, 3, 0, 0, TAU); ctx.fill();
+    } else {
+      ctx.fillStyle = '#5d6e40'; ctx.fillRect(-7, -9, 9, 18);
+      ctx.fillStyle = '#3a4628'; ctx.fillRect(-6, -7, 3, 4); ctx.fillRect(-6, 3, 3, 4);
+    }
     ctx.fillStyle = '#c99a72';
     ctx.beginPath(); ctx.arc(8 + rec, 6, 3.5, 0, TAU); ctx.fill();
     ctx.beginPath(); ctx.arc(14 + rec, 7, 3.5, 0, TAU); ctx.fill();
-    ctx.strokeStyle = '#4a5a34'; ctx.lineWidth = 5;
+    ctx.strokeStyle = maj ? '#4a2a33' : '#4a5a34'; ctx.lineWidth = 5;
     ctx.beginPath(); ctx.moveTo(0, 11); ctx.lineTo(8 + rec, 6); ctx.moveTo(0, -11); ctx.lineTo(14 + rec, 7); ctx.stroke();
     const hg = ctx.createRadialGradient(-2, -3, 1, 0, 0, 11);
-    hg.addColorStop(0, '#6f8250'); hg.addColorStop(1, '#3c4a2a');
+    hg.addColorStop(0, maj ? '#c23b4c' : '#6f8250'); hg.addColorStop(1, maj ? '#6b1a26' : '#3c4a2a');
     ctx.fillStyle = hg;
     ctx.beginPath(); ctx.arc(1, 0, 10, 0, TAU); ctx.fill();
-    ctx.strokeStyle = '#222b16'; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.strokeStyle = maj ? '#34090f' : '#222b16'; ctx.lineWidth = 1.5; ctx.stroke();
+    if (maj) {   // étoile du béret
+      ctx.fillStyle = '#ffd75a'; ctx.beginPath();
+      for (let i = 0; i < 10; i++) { const a = i * TAU / 10, r = i % 2 ? 2 : 4.6; ctx.lineTo(2 + Math.cos(a) * r, Math.sin(a) * r); }
+      ctx.closePath(); ctx.fill();
+    }
   }
   ctx.restore();
   ctx.globalAlpha = 1;
@@ -787,6 +806,8 @@ function drawHud() {
   if (p.cls === 'samurai') {
     bar(x0, y, bw * 0.85, 13 * s, p.energy / st.energyMax, '#3aa0ff', 'rgba(0,0,0,0.55)', 'Ki ' + Math.floor(p.energy), p.energyFlash > 0);
     y += 19 * s;
+  } else if (p.cls === 'major') {
+    if (p.ecran > 0) { bar(x0, y, bw * 0.85, 9 * s, p.ecran / (st.ecran.pv * levelHp(R.level)), '#ffd75a', 'rgba(0,0,0,0.55)'); y += 14 * s; }
   } else if (st.grenades) {
     ctx.font = 'bold ' + Math.round(14 * s) + 'px system-ui'; ctx.textAlign = 'left'; ctx.fillStyle = '#e8e0c8';
     ctx.fillText('🧨 ' + p.grenades + ' / ' + st.grenades.max, x0, y + 12 * s);
@@ -803,7 +824,7 @@ function drawHud() {
     if (q.local || q.gone) continue;
     ctx.font = 'bold ' + Math.round(11 * s) + 'px system-ui'; ctx.textAlign = 'left';
     ctx.fillStyle = q.down ? '#ff7070' : '#9dffb6';
-    ctx.fillText((q.cls === 'samurai' ? '⚔️ Rōnin' : '🎖️ Soldat') + (q.down ? ' — À TERRE' : ''), x0, y + 11 * s);
+    ctx.fillText(NOM_HUD[q.cls] + (q.down ? ' — À TERRE' : ''), x0, y + 11 * s);
     bar(x0 + 78 * s, y + 2, bw * 0.5, 10 * s, q.down ? q.reviveT / 3 : q.hp / q.maxHp, q.down ? '#7dff8a' : '#3fae5a', 'rgba(0,0,0,0.55)');
     y += 17 * s;
   }
@@ -912,6 +933,11 @@ function drawHud() {
       : p.cls === 'samurai'
       ? ['ZQSD / WASD : se déplacer · Tab : carte du labyrinthe', 'Souris : viser · Clic gauche : sabre (coûte du Ki)', 'Clic droit ou E : Poussée' + (st.dash ? ' · Espace : Pas du vent' : ''),
         (st.stasis ? 'F : Stase temporelle' : '') + (st.ult ? ' · R : Tempête de lames' : '')]
+      : p.cls === 'major'
+      ? ['ZQSD / WASD : se déplacer · Tab : carte du labyrinthe', 'Souris : viser · Clic gauche : pistolet',
+        '1-4 : invoquer (' + TROUPES.filter((D, i) => st.troupe[i].ok).map(D => D.nom.toLowerCase()).join(', ') + ') : ils se battent seuls et vous protègent',
+        'R : à l\'assaut, la troupe va chercher la horde · T : prudence, elle reste avec vous et les gardiens font le mur',
+        [st.roll && 'Espace : repli', st.ecran && 'Clic droit / E : écran', st.fumigene && 'F : fumigène'].filter(Boolean).join(' · ')]
       : ['ZQSD / WASD : se déplacer · Tab : carte du labyrinthe', 'Souris : viser · Clic gauche : tirer · 1-6 / molette : arme', 'Les caisses de munitions sont dispersées dans le labyrinthe',
         (st.grenades ? 'Clic droit / E : grenade' : '') + (st.roll ? ' · Espace : roulade' : '') + (st.adren ? ' · F : adrénaline' : '') + (st.turret ? ' · R : tourelle' : '')];
     lines.push('Le rouge sur la carte, c\'est la horde. Les losanges violets sont des reliques.');
@@ -948,6 +974,12 @@ function slotList() {
     if (st.dash) list.push({ key: 'Esp.', icon: '🍃', cost: st.dash.cost, ready: free || p.energy >= st.dash.cost });
     if (st.stasis) list.push({ key: 'F', icon: '⏳', cost: st.stasis.cost, ready: (free || p.energy >= st.stasis.cost) && p.stasisCd <= 0, frac: p.stasisCd / st.stasis.cd, active: p.stasisT > 0 ? p.stasisT / p.stasisMax : 0 });
     if (st.ult) list.push({ key: 'R', icon: '⚔️', cost: st.ult.cost, ready: (free || p.energy >= st.ult.cost) && p.ultCd <= 0, frac: p.ultCd / (st.ult.cd || 8), active: p.ultT > 0 ? p.ultT / st.ult.dur : 0 });
+  } else if (p.cls === 'major') {
+    if (st.ecran) list.push({ key: 'E', icon: '🔰', frac: p.ecranCd / st.ecran.cd, ready: p.ecranCd <= 0, active: p.ecranT > 0 ? p.ecranT / st.ecran.dur : 0 });
+    if (st.roll) list.push({ key: 'Esp.', icon: '💨', frac: p.rollCd / st.roll.cd, ready: p.rollCd <= 0 });
+    if (st.fumigene) list.push({ key: 'F', icon: '🌫️', frac: p.fumCd / st.fumigene.cd, ready: p.fumCd <= 0 });
+    // les deux ordres : celui qui est en cours est allumé
+    list.push({ key: 'R', icon: '⚔️', ready: true, active: p.ordre === 'assaut' ? 1 : 0 }, { key: 'T', icon: '🛡️', ready: true, active: p.ordre === 'prudent' ? 1 : 0 });
   } else {
     if (st.grenades) list.push({ key: 'E', icon: '🧨', count: p.grenades, ready: p.grenades > 0, frac: p.nadeCd / 0.35 });
     if (st.roll) list.push({ key: 'Esp.', icon: '🤸', frac: p.rollCd / st.roll.cd, ready: p.rollCd <= 0 });
@@ -1010,10 +1042,34 @@ function drawWeapons(cx, y, s) {
   }
 }
 
+// les invocations du Major : touche, recharge, nombre prêt et nombre sur le terrain
+function drawTroupe(cx, y, s) {
+  const p = me(), st = p.st, ww = 82 * s, wh = 44 * s, gap = 6;
+  let x = cx - (4 * ww + 3 * gap) / 2;
+  for (let i = 0; i < 4; i++, x += ww + gap) {
+    const D = TROUPES[i], S = st.troupe[i], c = p.tr[i], n = Major.combien(p, i), pret = S.ok && c.n > 0;
+    rr(x, y, ww, wh, 8); ctx.fillStyle = pret ? 'rgba(120,90,30,0.6)' : 'rgba(0,0,0,0.6)'; ctx.fill();
+    ctx.strokeStyle = pret ? '#ffcf70' : 'rgba(255,255,255,0.25)'; ctx.lineWidth = pret ? 2 : 1; ctx.stroke();
+    ctx.globalAlpha = S.ok ? 1 : 0.4;
+    ctx.textAlign = 'left'; ctx.font = 'bold ' + Math.round(10 * s) + 'px system-ui'; ctx.fillStyle = '#ffe9b0'; ctx.fillText(i + 1, x + 5, y + 12 * s);
+    ctx.textAlign = 'center'; ctx.font = '600 ' + Math.round(11 * s) + 'px system-ui'; ctx.fillStyle = '#fff'; ctx.fillText(D.nom, x + ww / 2 + 4, y + 14 * s);
+    ctx.font = 'bold ' + Math.round(13 * s) + 'px system-ui'; ctx.fillStyle = pret ? '#ffd86a' : '#c9bfa8';
+    ctx.fillText(!S.ok ? '🔒' : pret ? D.icone + (st.charges > 1 ? ' ' + c.n + '/' + st.charges : ' prêt') : Math.ceil(c.t) + ' s', x + ww / 2, y + 32 * s);
+    if (S.ok && c.n < st.charges) { ctx.fillStyle = 'rgba(255,255,255,0.15)'; ctx.fillRect(x + 6, y + wh - 5, ww - 12, 3); ctx.fillStyle = '#ffd86a'; ctx.fillRect(x + 6, y + wh - 5, (ww - 12) * clamp(1 - c.t / S.rech, 0, 1), 3); }
+    if (n) { ctx.fillStyle = D.couleur; ctx.beginPath(); ctx.arc(x + ww - 4, y + 4, 9 * s, 0, TAU); ctx.fill(); ctx.fillStyle = '#14110c'; ctx.font = 'bold ' + Math.round(11 * s) + 'px system-ui'; ctx.fillText(n, x + ww - 4, y + 8 * s); }
+    ctx.globalAlpha = 1;
+  }
+  const A = p.ordre === 'assaut';
+  ctx.textAlign = 'center'; ctx.font = 'bold ' + Math.round(12 * s) + 'px system-ui'; ctx.fillStyle = 'rgba(0,0,0,0.7)';
+  const txt = A ? '⚔️ À L\'ASSAUT' : '🛡️ PRUDENCE';
+  ctx.fillText(txt, cx + 1, y - 7); ctx.fillStyle = A ? '#ff9a5a' : '#9fd0ff'; ctx.fillText(txt, cx, y - 8);
+}
+
 function drawSlots(s) {
   const list = slotList();
   const sz = 54 * s, gap = 8;
   const y = VH - sz - 14;
+  if (me().cls === 'major') drawTroupe(VW / 2, VH - 44 * s - 14 - (list.length ? sz + 10 : 0), s);
   if (me().cls === 'soldier') drawWeapons(VW / 2, VH - 40 * s - 14 - (list.length ? sz + 10 : 0), s);
   const total = list.length * sz + (list.length - 1) * gap;
   let x = VW / 2 - total / 2;
@@ -1031,7 +1087,7 @@ function drawHudInv() {
     if (q.gone) continue;
     ctx.font = 'bold ' + Math.round(13 * s) + 'px system-ui'; ctx.textAlign = 'left';
     ctx.fillStyle = q.down ? '#ff7070' : '#f0e6d2';
-    ctx.fillText((q.cls === 'samurai' ? '⚔️ Rōnin' : '🎖️ Soldat') + (q.down ? ' — À TERRE' : ''), x0, y + 13 * s);
+    ctx.fillText(NOM_HUD[q.cls] + (q.down ? ' — À TERRE' : ''), x0, y + 13 * s);
     bar(x0 + 96 * s, y + 1, bw, 15 * s, q.down ? q.reviveT / 3 : q.hp / q.maxHp, q.down ? '#7dff8a' : q.hp < q.maxHp * 0.3 ? '#ff3d3d' : '#d93b3b', 'rgba(0,0,0,0.55)',
       q.down ? 'relève ' + Math.round(q.reviveT / 3 * 100) + ' %' : Math.ceil(q.hp) + ' / ' + Math.round(q.maxHp));
     y += 22 * s;

@@ -52,7 +52,7 @@ const IA = (() => {
   function mateOf(p) { return R.players.find(o => o !== p && !o.gone) || null; }
 
   function think(p) {
-    const st = p.st, sam = p.cls === 'samurai', skill = p.skill == null ? 1 : p.skill;
+    const st = p.st, sam = p.cls === 'samurai', major = p.cls === 'major', skill = p.skill == null ? 1 : p.skill;
     const mate = mateOf(p);
     const { s, n } = fields(p);
     let close = 0, mid = 0;
@@ -75,7 +75,7 @@ const IA = (() => {
       // combien de zombies sur le coéquipier à terre ?
       let surMate = 0;
       near(mate.x, mate.y, 120, z => { if (dist2(z.x, z.y, mate.x, mate.y) < 120 * 120) surMate++; });
-      if (!sam && surMate >= 4 && d > 110 && d < 420) {
+      if (!sam && !major && surMate >= 4 && d > 110 && d < 420) {
         // le Soldat dégage d'abord la zone à distance (grenade sur le paquet, puis tir) avant d'approcher
         goal = { x: p.x, y: p.y }; mode = 'couvre';
         if (p.st.grenades && p.grenades > 0 && p.nadeCd <= 0) { p.nadeAim = { x: mate.x, y: mate.y, t: R.t }; p.input.pressed.secondary = true; }
@@ -93,7 +93,10 @@ const IA = (() => {
     }
 
     // 2. fuir quand la pression est trop forte
-    const flee = sam ? (close >= 6 || (hpf < 0.4 && close >= 2)) : zd[s] <= 4 || close >= 1;
+    // le Major : sa troupe fait écran, il ne décroche que si la horde le touche ou s'il est seul
+    let troupe = 0;
+    if (major) for (const a of R.allies) if (a.own === p.id && a.tr && dist2(a.x, a.y, p.x, p.y) < 260 * 260) troupe++;
+    const flee = sam ? (close >= 6 || (hpf < 0.4 && close >= 2)) : major && troupe >= 2 ? close >= 3 || (hpf < 0.5 && close >= 1) : zd[s] <= 4 || close >= 1;
     if (!goal && flee) {
       let best = -1e9, bi = s;
       for (let k = 0; k < n; k++) {
@@ -117,7 +120,7 @@ const IA = (() => {
       const far = mate && !mate.down && Math.hypot(mate.x - p.x, mate.y - p.y) > 380;
       if (far) want.push(mate);
       if (R.relic) want.push(R.relic);
-      if (!sam) for (const c of R.crates) if (Math.hypot(c.x - p.x, c.y - p.y) < 900) want.push(c);
+      if (!sam && !major) for (const c of R.crates) if (Math.hypot(c.x - p.x, c.y - p.y) < 900) want.push(c);
       let bo = null, bod = 500;
       for (const o of R.orbs) { const d = Math.hypot(o.x - p.x, o.y - p.y); if (d < bod) { bod = d; bo = o; } }
       if (bo && (zd[s] > 6 || sam)) want.push(bo);
@@ -134,6 +137,24 @@ const IA = (() => {
 
     // pouvoirs (une IA peu entraînée en oublie)
     const inp = p.input, use = k => { if (Math.random() < 0.5 + skill * 0.5) inp.pressed[k] = true; };
+    if (major) {
+      // invoque quand la horde approche : gardien et cogneur si elle est au contact, soigneur si quelqu'un souffre
+      const T = st.troupe, pret = i => T[i].ok && p.tr[i].n > 0, plein = i => p.tr[i].n >= st.charges;
+      if (zd[s] <= 12 || mid) {
+        if (pret(2) && (mid >= 3 || plein(2))) use('w2');
+        if (pret(1) && (mid >= 2 || plein(1))) use('w1');
+        if (pret(0)) use('w0');
+        if (pret(3) && (plein(3) || hpf < 0.7 || (mate && mate.hp < mate.maxHp * 0.6))) use('w3');
+      }
+      if (mate && mate.down && pret(3)) use('w3');
+      // ordres : à l'assaut avec une troupe fournie et le champ libre autour de lui, sinon prudence
+      let total = 0; for (const a of R.allies) if (a.own === p.id && a.tr) total++;
+      if (p.ordre === 'prudent' ? total >= 7 && hpf > 0.7 && close === 0 && mid < 6 : total < 4 || hpf < 0.5 || close >= 3) use('ordre');
+      if (st.ecran && p.ecranCd <= 0 && close >= 2 && hpf < 0.8) use('secondary');
+      if (st.fumigene && p.fumCd <= 0 && (close >= 4 || (mode === 'relève' && mid >= 4))) use('special');
+      if (st.roll && p.rollCd <= 0 && close >= 4 && mode === 'fuite') use('mobility');
+      return;
+    }
     if (mode === 'relève' && close < 3) return;
     if (sam) {
       if (st.push && close >= 5 && p.pushCd <= 0 && p.energy > st.push.cost + st.swordCost * 2) use('secondary');
