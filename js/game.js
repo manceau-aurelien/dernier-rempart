@@ -113,8 +113,9 @@ function netHostTick(dt) {
     for (let i = 0; i < part.length; i++) {
       const z = part[i], o = i * 9;
       dv.setUint16(o, z.id & 0xffff);
-      dv.setUint16(o + 2, clamp(z.x * 8, 0, 65535));
-      dv.setUint16(o + 4, clamp(z.y * 8, 0, 65535));
+      // position au quart de pixel (la ville empile ses niveaux : jusqu'à 16 000 px de haut)
+      dv.setUint16(o + 2, clamp(z.x * 4, 0, 65535));
+      dv.setUint16(o + 4, clamp(z.y * 4, 0, 65535));
       dv.setUint8(o + 6, ZKEYS.indexOf(z.type) | (z.variant << 3) | (z.stun > 0 ? 32 : 0) | (z.inStasis ? 64 : 0) | (z.burn > 0 ? 128 : 0));
       dv.setUint8(o + 7, clamp(Math.ceil(z.hp / z.maxHp * 255), 0, 255));
       dv.setUint8(o + 8, ((z.angle % TAU + TAU) % TAU) / TAU * 255);
@@ -131,11 +132,11 @@ function hostInput(m, place) {
   const P = R.places || {};
   // l'Invocateur invité : sa caméra, et ses cartes (fusion, défausse, invocation)
   if (place === P.invocateur) {
-    if (Array.isArray(m.cam) && m.cam.length === 2 && m.cam.every(Number.isFinite)) R.invCam = { x: clamp(m.cam[0], 0, WORLD), y: clamp(m.cam[1], 0, WORLD) };
+    if (Array.isArray(m.cam) && m.cam.length === 2 && m.cam.every(Number.isFinite)) R.invCam = { x: clamp(m.cam[0], 0, WORLD), y: clamp(m.cam[1], 0, WORLD_H) };
     if (m.t === 'c' && R.inv && !R.invAI) {
       if (m.a === 'f') Cartes.fusionner(+m.id, +m.id2);
       else if (m.a === 'j') Cartes.defausser(+m.id);
-      else if (m.a === 'p' && Number.isFinite(m.x) && Number.isFinite(m.y)) Cartes.invoquer(+m.id, clamp(m.x, 0, WORLD), clamp(m.y, 0, WORLD));
+      else if (m.a === 'p' && Number.isFinite(m.x) && Number.isFinite(m.y)) Cartes.invoquer(+m.id, clamp(m.x, 0, WORLD), clamp(m.y, 0, WORLD_H));
     }
     return;
   }
@@ -149,11 +150,11 @@ function hostInput(m, place) {
     if (Array.isArray(m.pr)) for (const k of m.pr) if (ACTIONS.includes(k)) p.input.pressed[k] = true;
     // point visé par une grenade en visée automatique
     if (Array.isArray(m.ng) && m.ng.length === 2 && m.ng.every(Number.isFinite))
-      p.nadeAim = { x: clamp(m.ng[0], 0, WORLD), y: clamp(m.ng[1], 0, WORLD), t: R.t };
+      p.nadeAim = { x: clamp(m.ng[0], 0, WORLD), y: clamp(m.ng[1], 0, WORLD_H), t: R.t };
   }
   if (!Number.isFinite(m.n) || m.n <= (p.lastInput || 0)) return;
   p.lastInput = m.n; p.inputAge = 0;
-  if (!p.down) { p.x = clamp(d[0], 20, WORLD - 20); p.y = clamp(d[1], 20, WORLD - 20); World.collide(p, p.r); Cartes.collideBarriers(p, p.r, true); }
+  if (!p.down) { p.x = clamp(d[0], 20, WORLD - 20); p.y = clamp(d[1], 20, WORLD_H - 20); World.collide(p, p.r); Cartes.collideBarriers(p, p.r, true); }
   p.angle = d[2]; p.aimX = d[3]; p.aimY = d[4];
   p.input.mx = d[5]; p.input.my = d[6];
   p.moving = !!(d[5] || d[6]);
@@ -321,7 +322,7 @@ function applySnapshot(m) {
   const hpScale = waveHpScale(Math.max(1, R.wave)) * 1.15 * hardHp(Math.max(1, R.wave)) * (R.inv ? INV_HP_MULT : 1);
   for (let i = 0; i < cnt; i++) {
     const o = i * 9, id = dv.getUint16(o);
-    const x = dv.getUint16(o + 2) / 8, y = dv.getUint16(o + 4) / 8, f = dv.getUint8(o + 6);
+    const x = dv.getUint16(o + 2) / 4, y = dv.getUint16(o + 4) / 4, f = dv.getUint8(o + 6);
     const hpf = dv.getUint8(o + 7) / 255, ang = dv.getUint8(o + 8) / 255 * TAU;
     let z = zmap.get(id);
     const type = ZKEYS[f & 7];

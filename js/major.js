@@ -9,20 +9,22 @@ const Major = (() => {
   const SOLDAT = 1, COGNEUR = 2, GARDIEN = 3, SOIGNEUR = 4;
 
   /* ---------- chemin vers un héros (les unités suivent leur Major, pas le héros le plus proche) ---------- */
-  const file = new Int32Array(GW * GW);
+  const file = new Int32Array(GTOT);
   // champ gardé en mémoire sous une clé, refait quand il a plus de « age » secondes ; sources() donne les tuiles d'arrivée
   function champDe(cle, age, sources) {
     const C = R.champs || (R.champs = {});
     let c = C[cle];
     if (c && R.t - c.t < age && R.t >= c.t) return c;
-    if (!c) c = C[cle] = { dist: new Uint16Array(GW * GW), suiv: new Int32Array(GW * GW) };
+    if (!c) c = C[cle] = { dist: new Uint16Array(GTOT), suiv: new Int32Array(GTOT) };
     c.t = R.t; c.dist.fill(65535);
     let h = 0, q = 0;
     for (const s of sources()) if (c.dist[s]) { c.dist[s] = 0; c.suiv[s] = s; file[q++] = s; }
     while (h < q) {
       const t = file[h++], d = c.dist[t] + 1;
-      for (const n of [t - 1, t + 1, t - GW, t + GW]) {
-        if (n < 0 || n >= GW * GW || World.solid[n] || c.dist[n] <= d || Cartes.murSolide(n, false)) continue;
+      for (const n0 of [t - 1, t + 1, t - GW, t + GW]) {
+        if (n0 < 0 || n0 >= GTOT || World.solid[n0] || Cartes.murSolide(n0, false)) continue;
+        const n = World.portal[n0] >= 0 ? World.portal[n0] : n0;   // escalier : on arrive à l'autre niveau
+        if (c.dist[n] <= d) continue;
         c.dist[n] = d; c.suiv[n] = t; file[q++] = n;
       }
     }
@@ -39,7 +41,7 @@ const Major = (() => {
     if (!World.los(a.x, a.y, x, y)) {
       const t = tuile(a.x, a.y);
       if (c.dist[t] === 65535) { a.mx = a.my = 0; return; }
-      const n = c.suiv[t], n2 = c.suiv[n], centre = i => [(i % GW + 0.5) * TILE, ((i / GW | 0) + 0.5) * TILE];
+      const [n, n2] = prochains(c, t), centre = i => [(i % GW + 0.5) * TILE, ((i / GW | 0) + 0.5) * TILE];
       [gx, gy] = centre(n2);
       if (!World.los(a.x, a.y, gx, gy)) [gx, gy] = centre(n);
     }
@@ -47,11 +49,17 @@ const Major = (() => {
     a.mx = (gx - a.x) / l; a.my = (gy - a.y) / l;
   }
 
+  // les deux tuiles suivantes du chemin, ramenées au niveau où l'on est : l'escalier se prend en marchant dans sa tuile
+  function prochains(c, t) {
+    const k = World.nivT(t), s1 = c.suiv[t], s2 = c.suiv[s1];
+    if (World.nivT(s1) !== k) { const p = World.versNiv(s1, k); return [p, p]; }
+    return [s1, World.nivT(s2) === k ? s2 : s1];
+  }
   // suit un champ, tuile par tuile, jusqu'à sa source
   function suivre(a, c) {
     const t = tuile(a.x, a.y);
     if (c.dist[t] === 65535) { a.mx = a.my = 0; return false; }
-    const n = c.suiv[t], n2 = c.suiv[n];
+    const [n, n2] = prochains(c, t);
     let x = (n2 % GW + 0.5) * TILE, y = ((n2 / GW | 0) + 0.5) * TILE;
     if (!World.los(a.x, a.y, x, y)) { x = (n % GW + 0.5) * TILE; y = ((n / GW | 0) + 0.5) * TILE; }
     const l = Math.hypot(x - a.x, y - a.y) || 1;
@@ -100,7 +108,7 @@ const Major = (() => {
   function sortir(a) { const w = a.mur; a.mur = null; a.plante = false; a.poste = null; if (w) { w.gardes = w.gardes.filter(g => g !== a); ranger(w); } }
   function dissoudre(o, w) { for (const a of w.gardes) { a.mur = null; a.plante = false; a.poste = null; } w.gardes = []; o.murs = o.murs.filter(m => m !== w); }
 
-  const marque = new Int16Array(GW * GW);
+  const marque = new Int16Array(GTOT);
   function murs(o) {
     if (o.mursT !== undefined && R.t - o.mursT < 0.35 && R.t >= o.mursT) return;
     o.mursT = R.t;
@@ -165,6 +173,7 @@ const Major = (() => {
         const d = c.dist[t];
         if (d < lo || d === 0) break;
         if (d > hi) continue;
+        if (World.nivT(amont) !== World.nivT(t)) continue;   // on vient de prendre un escalier
         const dx = (amont % GW) - (t % GW), dy = (amont / GW | 0) - (t / GW | 0);
         if (!dx && !dy) continue;
         const horiz = dx !== 0, v = travers(t, horiz);
@@ -209,7 +218,7 @@ const Major = (() => {
     for (const w of o.murs || []) {
       if (!w.recule) continue;
       const c = champ(o), t = tuile(w.x, w.y), n = c.suiv[t];
-      if (c.dist[t] === 65535 || n === t) continue;
+      if (c.dist[t] === 65535 || n === t || World.nivT(n) !== World.nivT(t)) continue;
       const ex = (n % GW) - (t % GW), horiz = ex !== 0, v = travers(n, horiz), d = Math.hypot(v.x - w.x, v.y - w.y) || 1, m = Math.min(d, LENT * dt);
       w.x += (v.x - w.x) / d * m; w.y += (v.y - w.y) / d * m;
       if (horiz ? w.dx !== -ex : w.dy !== -Math.sign((n / GW | 0) - (t / GW | 0))) { w.dx = horiz ? -ex : 0; w.dy = horiz ? 0 : -Math.sign((n / GW | 0) - (t / GW | 0)); }

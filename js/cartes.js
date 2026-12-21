@@ -50,7 +50,7 @@ const Cartes = (() => {
   const S = () => R.inv.st;
 
   function reset() {
-    R.walls = []; R.wallAt = new Int32Array(GW * GW); R.wallMap = new Map(); R.wallId = 1;
+    R.walls = []; R.wallAt = new Int32Array(GTOT); R.wallMap = new Map(); R.wallId = 1;
     R.allies = []; R.zones = []; R.strikes = []; R.flash = 0;
   }
 
@@ -108,7 +108,7 @@ const Cartes = (() => {
     if (!c) return false;
     if (c.fam === 'mur') return planMur(x, y).ok;
     if (c.fam === 'soldat') return !World.solidAt(x, y) && !murSolide(tuile(x, y), false);
-    return x > 0 && y > 0 && x < WORLD && y < WORLD;
+    return x > 0 && y > 0 && x < WORLD && y < WORLD_H;
   }
 
   // Renvoie un message d'erreur, ou '' si la carte est posée.
@@ -141,7 +141,8 @@ const Cartes = (() => {
   // Le mur s'ajuste au couloir : on prend la direction la plus courte entre deux murs, au plus 5 tuiles.
   function planMur(x, y) {
     const tx = (x / TILE) | 0, ty = (y / TILE) | 0;
-    const libre = (a, b) => a > 0 && b > 0 && a < GW - 1 && b < GW - 1 && !World.solid[b * GW + a] && !R.wallAt[b * GW + a];
+    // pas sur un escalier : on construit juste avant
+    const libre = (a, b) => a > 0 && b > 0 && a < GW - 1 && b < GH - 1 && !World.solid[b * GW + a] && !R.wallAt[b * GW + a] && !World.escalier[b * GW + a];
     if (!libre(tx, ty)) return { ok: false, tiles: [] };
     const run = (dx, dy) => { let n = 0; while (n < 4 && libre(tx + dx * (n + 1), ty + dy * (n + 1))) n++; return n; };
     const l = run(-1, 0), r = run(1, 0), u = run(0, -1), d = run(0, 1);
@@ -193,7 +194,7 @@ const Cartes = (() => {
     const x0 = Math.floor((e.x - r) / TILE), x1 = Math.floor((e.x + r) / TILE);
     const y0 = Math.floor((e.y - r) / TILE), y1 = Math.floor((e.y + r) / TILE);
     for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) {
-      if (tx < 0 || ty < 0 || tx >= GW || ty >= GW || !murSolide(ty * GW + tx, heros)) continue;
+      if (tx < 0 || ty < 0 || tx >= GW || ty >= GH || !murSolide(ty * GW + tx, heros)) continue;
       const bx = tx * TILE, by = ty * TILE;
       const cx = e.x < bx ? bx : e.x > bx + TILE ? bx + TILE : e.x;
       const cy = e.y < by ? by : e.y > by + TILE ? by + TILE : e.y;
@@ -298,6 +299,7 @@ const Cartes = (() => {
         const n = World.nextT[t];
         if (n === t || World.dist[t] === 65535) break;
         t = n; pts.push([(t % GW + 0.5) * TILE, ((t / GW | 0) + 0.5) * TILE]);
+        if (World.portal[t] >= 0) break;   // un escalier : on y entre, la suite est à l'autre niveau
       }
       if (pts.length && cheminLibre(pts)) {
         const [px, py] = pts[Math.min(1, pts.length - 1)], d = Math.hypot(px - a.x, py - a.y) || 1;
@@ -401,10 +403,10 @@ const Cartes = (() => {
       // dans un couloir, l'ogive ne touchait presque rien).
       // Depuis le 18/12/2026 : une part de la vie de chaque zombie (30 % au centre, 18 % au bord ; Charge explosive : jusqu'à +50 %),
       // 5 % pour les boss, jamais de mort sur le coup ; puis 5 s d'étourdissement (boss 1,5 s, le Titan y reste insensible).
-      const part = C.part * (1 + 0.2 * (st.artDmg - 1));
+      const part = C.part * (1 + 0.2 * (st.artDmg - 1)), nivS = World.nivDe(s.y);
       near(s.x, s.y, rayon + 40, z => {
         const dx = z.x - s.x, dy = z.y - s.y, d = Math.hypot(dx, dy) || 1;
-        if (d - z.r > rayon) return;
+        if (d - z.r > rayon || World.nivDe(z.y) !== nivS) return;   // la ville : pas à travers les étages
         const f = 1 - 0.4 * Math.min(1, d / rayon);
         const coup = Math.min(z.maxHp * part * f * (z.d.boss ? 1 / 6 : 1), z.hp - 1);
         if (coup > 0) hitZombie(z, coup, { kx: dx / d * 260 * f / z.d.mass, ky: dy / d * 260 * f / z.d.mass, silent: true, raw: true });

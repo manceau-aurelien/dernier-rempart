@@ -77,11 +77,11 @@ const InvUI = (() => {
     const m = minimapRect();
     if (bigMap) {
       const ms = Math.min(VW, VH) * 0.82, mx = (VW - ms) / 2, my = (VH - ms) / 2;
-      if (x > mx && x < mx + ms && y > my && y < my + ms) aller((x - mx) / ms * WORLD, (y - my) / ms * WORLD);
+      if (x > mx && x < mx + ms && y > my && y < my + ms) aller((x - mx) / ms * WORLD, World.haut(World.nivDe(R.cam.y)) + (y - my) / ms * WORLD);
       bigMap = false;
       return;
     }
-    if (x > m.x && x < m.x + m.s && y > m.y && y < m.y + m.s) { aller((x - m.x) / m.s * WORLD, (y - m.y) / m.s * WORLD); return; }
+    if (x > m.x && x < m.x + m.s && y > m.y && y < m.y + m.s) { aller((x - m.x) / m.s * WORLD, World.haut(World.nivDe(R.cam.y)) + (y - m.y) / m.s * WORLD); return; }
     if (sel) { const w = monde(x, y); poser(sel, w.x, w.y); }
   }
 
@@ -91,6 +91,8 @@ const InvUI = (() => {
     window.addEventListener('pointerup', doigtLeve);
     window.addEventListener('pointercancel', doigtLeve);
     $('#inv-cible').addEventListener('click', () => { if (actif()) { recentrer(); Sfx.click(); } });
+    $('#inv-haut').addEventListener('click', () => { if (actif()) niveau(1); });
+    $('#inv-bas').addEventListener('click', () => { if (actif()) niveau(-1); });
     window.addEventListener('pointermove', e => {
       ptr.x = e.clientX; ptr.y = e.clientY; ptr.surJeu = e.target === canvas;
       doigtBouge(e);
@@ -114,15 +116,26 @@ const InvUI = (() => {
     requestAnimationFrame(boucle);
   }
 
-  function aller(x, y) { R.cam.x = clamp(x, 0, WORLD); R.cam.y = clamp(y, 0, WORLD); }
+  // la caméra reste dans son niveau (la ville en a quatre) ; k : un autre niveau
+  function aller(x, y, k) {
+    const b = World.haut(k === undefined ? World.nivDe(R.cam.y) : k);
+    R.cam.x = clamp(x, 0, WORLD); R.cam.y = clamp(y, b, b + WORLD);
+  }
   function recentrer() {
     const ps = R.players.filter(p => !p.gone && !p.down);
-    const l = ps.length ? ps : R.players;
-    aller(l.reduce((s, p) => s + p.x, 0) / l.length, l.reduce((s, p) => s + p.y, 0) / l.length);
+    const l0 = ps.length ? ps : R.players, k = World.nivDe(l0[0].y), l = l0.filter(p => World.nivDe(p.y) === k);
+    aller(l.reduce((s, p) => s + p.x, 0) / l.length, l.reduce((s, p) => s + p.y, 0) / l.length, k);
+  }
+  // monter (+1) ou descendre (−1) d'un niveau, au même endroit
+  function niveau(sens) {
+    const nb = World.nivDe(R.cam.y), i = NIV_ORDRE.indexOf(nb) + sens;
+    if (NIV < 2 || i < 0 || i >= NIV_ORDRE.length) return;
+    R.cam.y += (NIV_ORDRE[i] - nb) * BANDE * TILE;
+    Sfx.click();
   }
 
   /* ---------- caméra ---------- */
-  let espace = false;
+  let espace = false, touche = false;
   function camera(dt) {
     zoom = baseZoom() * R.inv.zoomMul;
     if (R.t < 0.05) recentrer();
@@ -141,6 +154,10 @@ const InvUI = (() => {
     if (mx || my) aller(R.cam.x + mx * sp * dt, R.cam.y + my * sp * dt);
     if (keys.Space && !espace) recentrer();
     espace = !!keys.Space;
+    // R / Page haut : monter d'un niveau ; F / Page bas : descendre
+    const h = keys.KeyR || keys.PageUp, b = keys.KeyF || keys.PageDown;
+    if ((h || b) && !touche) niveau(h ? 1 : -1);
+    touche = !!(h || b);
     // l'aperçu suit la caméra quand on fait défiler
     if (R.inv.viser && (drag || sel)) Object.assign(R.inv.viser, monde(ptr.x, ptr.y));
   }
@@ -241,6 +258,13 @@ const InvUI = (() => {
     if (!Game.paused) camera(dt);
     if (R.inv.version !== version && !drag) dessinerMain();
     box.classList.toggle('recharge', R.inv.charges <= 0);
+    // les niveaux de la ville
+    const nv = $('#inv-niv'), ville = NIV > 1;
+    if (nv.hidden === ville) nv.hidden = !ville;
+    if (ville) {
+      const nb = World.nivDe(R.cam.y), i = NIV_ORDRE.indexOf(nb);
+      if (nv.dataset.nb !== String(nb)) { nv.dataset.nb = nb; $('#inv-niv-nom').textContent = NIV_NOMS[nb]; $('#inv-haut').disabled = i >= NIV_ORDRE.length - 1; $('#inv-bas').disabled = i <= 0; }
+    }
   }
 
   api.init = init;

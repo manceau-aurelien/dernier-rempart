@@ -18,6 +18,11 @@
   <!-- Main de l'Invocateur -->
   <div id="inv-ui" hidden>
     <div id="inv-cible" title="Retour aux héros (Espace)">🎯</div>
+    <div id="inv-niv" hidden>
+      <button id="inv-haut" title="Monter d'un niveau (R ou Page haut)">▲</button>
+      <span id="inv-niv-nom">La rue</span>
+      <button id="inv-bas" title="Descendre d'un niveau (F ou Page bas)">▼</button>
+    </div>
     <div id="inv-hand"></div>
     <div id="inv-trash" title="Glissez une carte ici pour la jeter (ou clic droit sur la carte)">🗑️</div>
   </div>
@@ -66,6 +71,13 @@
       <div class="start-row">
         <label for="equipe" id="equipe-lbl">Avec :</label>
         <select id="equipe"></select>
+      </div>
+      <div class="start-row">
+        <label for="carte">Carte :</label>
+        <select id="carte">
+          <option value="labyrinthe">Le labyrinthe</option>
+          <option value="ville">La ville : étages, passerelles, souterrains</option>
+        </select>
       </div>
       <div id="start-row" class="start-row">
         <label for="start-wave">Départ :</label>
@@ -132,6 +144,7 @@
           <span class="coop-astuce">Cliquez sur un rôle pour le donner à un autre joueur.</span>
           <label>Héros : <select id="coop-duo"></select></label>
           <label>Départ : <select id="coop-wave"></select></label>
+          <label>Carte : <select id="coop-carte"><option value="labyrinthe">Le labyrinthe</option><option value="ville">La ville</option></select></label>
           <button id="btn-coop-start" class="btn primary big" disabled>▶ Lancer la partie</button>
         </div>
       </div>
@@ -216,6 +229,7 @@
   <script src="js/audio.js"></script>
   <script src="js/sprites.js"></script>
   <script src="js/world.js"></script>
+  <script src="js/ville.js"></script>
   <script src="js/engine.js"></script>
   <script src="js/sim.js"></script>
   <script src="js/ia.js"></script>

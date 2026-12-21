@@ -6,7 +6,7 @@
    p.skill (0 → 1) : plus tard réglé par la branche « Entraînement de l'IA » ; à 1 elle ne fait plus d'erreur. */
 
 const IA = (() => {
-  const N = GW * GW;
+  const N = GTOT;
   const zd = new Uint8Array(N), bd = new Uint8Array(N), par = new Int32Array(N), q = new Int32Array(N);
   const NB = [-1, 1, -GW, GW];
   const tileOf = (x, y) => ((y / TILE) | 0) * GW + ((x / TILE) | 0);
@@ -25,7 +25,7 @@ const IA = (() => {
       const i = q[h++], d = zd[i] + 1;
       if (d > 14) continue;
       // les zombies ne passent pas les murs posés : derrière un mur, on est à l'abri
-      for (const o of NB) { const n = i + o; if (!World.solid[n] && !R.wallAt[n] && zd[n] > d) { zd[n] = d; q[t++] = n; } }
+      for (const o of NB) { let n = i + o; if (World.solid[n] || R.wallAt[n]) continue; if (World.portal[n] >= 0) n = World.portal[n]; if (zd[n] > d) { zd[n] = d; q[t++] = n; } }
     }
     bd.fill(255);
     const s = tileOf(p.x, p.y);
@@ -34,20 +34,31 @@ const IA = (() => {
       const i = q[h++], d = bd[i] + 1;
       if (d > 70) continue;
       for (const o of NB) {
-        const n = i + o;
-        if (World.solid[n] || bd[n] <= d || zd[n] <= 1 || Cartes.murSolide(n, true)) continue;
+        let n = i + o;
+        if (World.solid[n] || Cartes.murSolide(n, true)) continue;
+        if (World.portal[n] >= 0) n = World.portal[n];   // escalier : on arrive à l'autre niveau
+        if (bd[n] <= d || zd[n] <= 1) continue;
         bd[n] = d; par[n] = i; q[t++] = n;
       }
     }
     return { s, n: t };
   }
 
-  // prochain point de passage vers la tuile visée (on remonte le chemin jusqu'à 2 tuiles du héros)
+  // prochain point de passage vers la tuile visée (on remonte le chemin jusqu'à 2 tuiles du héros) ;
+  // si ce chemin prend un escalier, on vise la tuile d'escalier du niveau où l'on est
+  let nivH = 0;
   function stepToward(i) {
     if (bd[i] === 255) return null;
     while (bd[i] > 2 && par[i] >= 0) i = par[i];
+    if (World.nivT(i) !== nivH) {
+      let k = i;
+      while (par[k] >= 0 && World.nivT(par[k]) !== nivH) k = par[k];
+      return center(World.versNiv(k, nivH));
+    }
     return center(i);
   }
+  // aller vers w : tout droit s'il est tout près et au même niveau, sinon par le chemin
+  const vers = (w, i) => bd[i] <= 2 && World.nivDe(w.y) === nivH ? { x: w.x, y: w.y } : stepToward(i);
 
   function mateOf(p) { return R.players.find(o => o !== p && !o.gone) || null; }
 
@@ -55,6 +66,7 @@ const IA = (() => {
     const st = p.st, sam = p.cls === 'samurai', major = p.cls === 'major', skill = p.skill == null ? 1 : p.skill;
     const mate = mateOf(p);
     const { s, n } = fields(p);
+    nivH = World.nivDe(p.y);
     let close = 0, mid = 0;
     for (const z of R.zombies) {
       if (z.dead) continue;
@@ -81,8 +93,8 @@ const IA = (() => {
         if (p.st.grenades && p.grenades > 0 && p.nadeCd <= 0) { p.nadeAim = { x: mate.x, y: mate.y, t: R.t }; p.input.pressed.secondary = true; }
       } else {
         if (d < 55) goal = { x: p.x, y: p.y };                      // on reste à côté : la relève avance
-        else if (bd[mi] !== 255) goal = bd[mi] <= 2 ? { x: mate.x, y: mate.y } : stepToward(mi);
-        else goal = { x: mate.x, y: mate.y };                        // chemin bouché : on fonce quand même
+        else if (bd[mi] !== 255) goal = vers(mate, mi);
+        else if (World.memeNiv(mate, p)) goal = { x: mate.x, y: mate.y };   // chemin bouché : on fonce quand même
         mode = 'relève';
         // le Rōnin repousse la horde autour du coéquipier pendant la relève
         if (sam && d < 140 && surMate >= 3) {
@@ -130,7 +142,7 @@ const IA = (() => {
       }
       for (const w of want) {
         const i = tileOf(w.x, w.y);
-        if (bd[i] !== 255) { goal = bd[i] <= 2 ? { x: w.x, y: w.y } : stepToward(i); mode = w === mate ? 'regroupe' : 'cherche'; break; }
+        if (bd[i] !== 255) { goal = vers(w, i); mode = w === mate ? 'regroupe' : 'cherche'; break; }
       }
     }
     p.ai.goal = goal; p.ai.mode = mode;

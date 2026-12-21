@@ -26,7 +26,7 @@ function makePlayer(id, cls, levels, x, y, local, ai) {
 
 /* cfg : { mode: 'solo' | 'host' | 'guest', seed, startWave, players: [{ cls, levels }], me } */
 function newRun(cfg) {
-  World.generate(cfg.seed);
+  World.generate(cfg.seed, cfg.carte);
   const c = World.rooms[0];
   const sw = Math.max(1, cfg.startWave | 0);
   R = {
@@ -39,7 +39,7 @@ function newRun(cfg) {
     kills: 0, nextId: 1, crateT: 9, over: false, overT: 0, banner: null, hintT: 10,
     cam: { x: c.x, y: c.y, shake: 0 },
     level: 1, xp: 0, dmgMult: 1, levelFlash: 0, combo: 0, comboT: 0, comboBest: 0, furyT: 0,
-    relic: null, relicT: 0, shift: null, lastSnap: 0, heat: new Uint8Array(MAZE_N * MAZE_N), heatT: 0, flowT: 0,
+    relic: null, relicT: 0, shift: null, lastSnap: 0, heat: new Uint8Array(MAZE_N * HEAT_RANGS * NIV_MAX), heatT: 0, flowT: 0, carte: World.carte,
   };
   gridClear();
   Cartes.reset();
@@ -115,9 +115,8 @@ function tileByDist(dmin, dmax, hidden) {
   const { hx, hy } = viewHalf();
   const ps = alivePlayers();
   for (let tries = 0; tries < 60; tries++) {
-    const tx = 1 + (Math.random() * (GW - 2)) | 0, ty = 1 + (Math.random() * (GW - 2)) | 0;
-    const t = ty * GW + tx;
-    if (World.solid[t]) continue;
+    const t = World.tuileHasard(), tx = t % GW, ty = t / GW | 0;
+    if (World.solid[t] || World.portal[t] >= 0) continue;
     const d = World.dist[t];
     if (d < dmin || d > dmax) continue;
     const x = (tx + 0.5) * TILE, y = (ty + 0.5) * TILE;
@@ -168,9 +167,9 @@ function deplacerBreche(b) {
   for (let r = 1; r <= 8; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
     if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
     const tx = tx0 + dx, ty = ty0 + dy;
-    if (tx < 1 || ty < 1 || tx >= GW - 1 || ty >= GW - 1) continue;
+    if (tx < 1 || ty < 1 || tx >= GW - 1 || ty >= GH - 1) continue;
     const t = ty * GW + tx;
-    if (World.solid[t] || World.dist[t] === 65535) continue;
+    if (World.solid[t] || World.portal[t] >= 0 || World.dist[t] === 65535 || World.nivT(t) !== World.nivDe(b.y)) continue;
     b.x = (tx + 0.5) * TILE; b.y = (ty + 0.5) * TILE; return;
   }
   const c = spawnPoint(); b.x = c.x; b.y = c.y;   // vraiment rien autour : nouvelle brèche
@@ -767,7 +766,7 @@ function throwGrenade(p, st) {
   if (d < 60) { dx = Math.cos(p.angle) * 60; dy = Math.sin(p.angle) * 60; }
   // les grenades passent par-dessus les murs mais ne restent pas dedans
   const land = { x: p.x + dx, y: p.y + dy };
-  World.collide(land, 8);
+  World.collide(land, 8, true);
   fx('nade', p.id, p.x, p.y, land.x, land.y, 0.55, 0.45, st.grenades.dmg, st.grenades.radius, st.grenades.frag, 0);
 }
 
@@ -968,7 +967,8 @@ function updateZombies(dt) {
       let gx = nx, gy = ny;
       const t = ((z.y / TILE) | 0) * GW + ((z.x / TILE) | 0);
       const fd = dist[t];
-      if (!versSoldat && fd > 2 && fd !== 65535 && !(d < 140 && fd <= 4)) {
+      // (d > 300 : le héros est à un autre niveau, on suit l'escalier même tout près)
+      if (!versSoldat && (fd > 2 || d > 300) && fd !== 65535 && !(d < 140 && fd <= 4)) {
         const nt = nextT[t];
         const ax = (nt % GW + 0.5) * TILE + z.ox - z.x, ay = ((nt / GW | 0) + 0.5) * TILE + z.oy - z.y;
         const al = Math.hypot(ax, ay) || 1;
@@ -1090,7 +1090,7 @@ function updateZombies(dt) {
     if (z.dead) continue;
     const rr = z.r + 24;
     const x0 = clamp(((z.x - rr) / CELL) | 0, 0, GN - 1), x1 = clamp(((z.x + rr) / CELL) | 0, 0, GN - 1);
-    const y0 = clamp(((z.y - rr) / CELL) | 0, 0, GN - 1), y1 = clamp(((z.y + rr) / CELL) | 0, 0, GN - 1);
+    const y0 = clamp(((z.y - rr) / CELL) | 0, 0, GNY - 1), y1 = clamp(((z.y + rr) / CELL) | 0, 0, GNY - 1);
     for (let cy = y0; cy <= y1; cy++) for (let cx = x0; cx <= x1; cx++) {
       const c = grid[cy * GN + cx];
       for (let j = 0; j < c.length; j++) {
@@ -1149,12 +1149,12 @@ function updateZombies(dt) {
 // Carte de chaleur de la horde (mini-carte) et rappel des égarés.
 function updateHeat() {
   const h = R.heat, N = MAZE_N;
-  const cnt = new Uint16Array(N * N);
+  const cnt = new Uint16Array(h.length);
   let moved = 0;
   for (const z of R.zombies) {
     const tx = (z.x / TILE) | 0, ty = (z.y / TILE) | 0;
-    const cx = Math.min(N - 1, (tx / PITCH) | 0), cy = Math.min(N - 1, (ty / PITCH) | 0);
-    cnt[cy * N + cx]++;
+    const k = (ty / BANDE) | 0, cx = Math.min(N - 1, (tx / PITCH) | 0), cy = Math.min(HEAT_RANGS - 1, ((ty - k * BANDE) / PITCH) | 0);
+    cnt[(k * HEAT_RANGS + cy) * N + cx]++;
     const fd = World.dist[ty * GW + tx];
     // 18/12/2026 : avec les brèches, un zombie loin des héros continue de marcher (on peut les distancer) ;
     // seul celui qui n'a plus de chemin (muré) est replacé, et toujours sur une brèche, jamais au hasard
@@ -1256,7 +1256,7 @@ function updateBullets(dt) {
         for (let i = 0; i < g.frag; i++) {
           const a = i / g.frag * TAU + rand(-0.3, 0.3), dd = rand(60, 120);
           const land = { x: g.x + Math.cos(a) * dd, y: g.y + Math.sin(a) * dd };
-          World.collide(land, 6);
+          World.collide(land, 6, true);
           fx('nade', g.owner, Math.round(g.x), Math.round(g.y), Math.round(land.x), Math.round(land.y), 0.3, 0.15 + i * 0.06, g.dmg * 0.4, g.radius * 0.55, 0, 1);
         }
       }
@@ -1357,7 +1357,7 @@ function dropOrb(kind, x, y, v) {
 }
 
 function spawnCrate(x, y, big) {
-  const c = { x: clamp(x, 60, WORLD - 60), y: clamp(y, 60, WORLD - 60), t: 0, big: !!big, r: 16 };
+  const c = { x: clamp(x, 60, WORLD - 60), y: clamp(y, 60, WORLD_H - 60), t: 0, big: !!big, r: 16 };
   World.collide(c, 22);
   R.crates.push(c);
 }
@@ -1428,6 +1428,9 @@ function takeRelic(p) {
 }
 
 function afterShift() {
+  // ville : une passerelle a cédé sous eux, ils tombent dans la rue et s'y font mal
+  for (const z of R.zombies) if (World.chute(z)) { z.hp -= z.maxHp * 0.3; z.stun = Math.max(z.stun, 1.2); if (z.hp <= 0) killZombie(z, null); }
+  for (const a of R.allies) World.chute(a);
   for (const z of R.zombies) World.collide(z, z.r);
   for (const p of R.players) World.collide(p, p.r);
   for (const c of R.crates) World.collide(c, 22);

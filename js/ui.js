@@ -165,6 +165,7 @@ const UI = (() => {
 
   function renderMenu() {
     const d = Save.d;
+    $('#carte').value = d.carte === 'ville' ? 'ville' : 'labyrinthe';
     const eq = $('#equipe');
     eq.innerHTML = '';
     for (const x of choixEquipe(d.cls)) { const o = el('option'); o.value = x.v; o.textContent = majuscule(x.t) + ' (IA)'; eq.appendChild(o); }
@@ -310,13 +311,13 @@ const UI = (() => {
     Save.save();
     // Seul : le joueur incarne un héros, l'IA joue l'autre (avec l'arbre du joueur pour ce héros).
     // Invocateur : l'IA joue les deux héros, le joueur les protège avec ses cartes.
-    const seed = (Math.random() * 2147483647) | 0;
+    const seed = (Math.random() * 2147483647) | 0, carte = d.carte === 'ville' ? 'ville' : 'labyrinthe';
     if (d.cls === 'invocateur') {
-      Game.newRun({ mode: 'solo', seed, startWave, role: 'inv', me: 0, invLevels: d.levels.invocateur,
+      Game.newRun({ mode: 'solo', seed, startWave, role: 'inv', me: 0, invLevels: d.levels.invocateur, carte,
         players: equipeDe('invocateur').split('+').map(h => ({ cls: h, levels: d.levels[h], ai: true })) });
     } else {
       const mate = equipeDe(d.cls);
-      Game.newRun({ mode: 'solo', seed, startWave, invLevels: d.levels.invocateur,
+      Game.newRun({ mode: 'solo', seed, startWave, invLevels: d.levels.invocateur, carte,
         players: [{ cls: d.cls, levels: d.levels[d.cls] }, { cls: mate, levels: d.levels[mate], ai: true }], me: 0 });
     }
     buildTouchButtons();
@@ -335,7 +336,7 @@ const UI = (() => {
   /* ---------------- Salon en ligne à trois ----------------
      Trois rôles : Rōnin, Soldat, Invocateur. Places : 0 = l'hôte, 1 et 2 = les invités. Un rôle sans joueur est tenu par l'IA
      (avec l'arbre de l'hôte pour ce rôle). Chaque joueur garde ses âmes et ses arbres. */
-  const NET_VERSION = 15;   // 12 : bulle de la tourelle et brèches ; 13 : le Major et sa troupe ; 14 : ses ordres ; 15 : les deux ordres sur R
+  const NET_VERSION = 16;   // 12 : bulle de la tourelle et brèches ; 13 : le Major et sa troupe ; 14 : ses ordres ; 15 : les deux ordres sur R ; 16 : la ville
   // Deux héros sur trois par partie : coop.roles[r] = place du joueur, 'ia', ou 'absent' (le héros qui ne joue pas)
   const ROLES = ['samurai', 'soldier', 'major', 'invocateur'];
   const NOM_ROLE = { samurai: 'Le Rōnin', soldier: 'Le Soldat', major: 'Le Major', invocateur: "L'Invocateur" };
@@ -500,7 +501,7 @@ const UI = (() => {
       t: 'start', version: NET_VERSION, seed: (Math.random() * 2147483647) | 0, startWave: parseInt($('#coop-wave').value, 10) || 1,
       roles: coop.roles,
       players: duoActif(coop.roles).map(h => ({ cls: h, levels: levelsDe(h), ai: coop.roles[h] === 'ia', place: coop.roles[h] })),
-      invLevels: levelsDe('invocateur'),
+      invLevels: levelsDe('invocateur'), carte: $('#coop-carte').value === 'ville' ? 'ville' : 'labyrinthe',
     };
     for (const k of Net.places) Net.send(Object.assign({}, cfg, { place: k }), k);
     runCoop('host', cfg, 0);
@@ -515,7 +516,7 @@ const UI = (() => {
     const role = ROLES.find(r => cfg.roles[r] === place) || cfg.players[0].cls;
     const me = Math.max(0, cfg.players.findIndex(p => p.cls === role));   // l'Invocateur suit le premier héros
     Game.newRun({ mode, seed: cfg.seed, startWave: cfg.startWave, players: cfg.players, me, role: role === 'invocateur' ? 'inv' : 'heros',
-      invLevels: cfg.invLevels, invAI: cfg.roles.invocateur === 'ia', places: cfg.roles });
+      invLevels: cfg.invLevels, invAI: cfg.roles.invocateur === 'ia', places: cfg.roles, carte: cfg.carte });
     buildTouchButtons();
     pleinEcran();
     setScreen('game');
@@ -975,6 +976,8 @@ const UI = (() => {
     }));
     $('#btn-play').addEventListener('click', startGame);
     $('#equipe').addEventListener('change', e => { Save.d.equipe = Object.assign({}, Save.d.equipe, { [Save.d.cls]: e.target.value }); Save.save(); });
+    $('#carte').addEventListener('change', e => { Save.d.carte = e.target.value; $('#coop-carte').value = e.target.value; Save.save(); });
+    $('#coop-carte').value = Save.d.carte === 'ville' ? 'ville' : 'labyrinthe';
     $('#coop-duo').addEventListener('change', e => changerDuo(e.target.value.split('+')));
     $('#btn-tree').addEventListener('click', () => { Sfx.init(); treeCls = TREES[Save.d.cls] ? Save.d.cls : 'samurai'; selected = null; $('#scr-tree').dataset.from = 'menu'; setScreen('tree'); });
     bindNet();

@@ -55,7 +55,7 @@ const IAInv = (() => {
     for (const [i, n] of tri.slice(0, 12)) {
       if (World.roomT[i] || R.wallAt[i]) continue;
       const c = centre(i), plan = Cartes.planMur(c.x, c.y);
-      if (!plan.ok || plan.tiles.length > 3) continue;
+      if (!plan.ok || plan.tiles.length > (World.carte === 'ville' ? 5 : 3)) continue;
       if (R.players.some(p => !p.gone && plan.tiles.some(tt => { const q = centre(tt); return Math.abs(q.x - p.x) < TILE && Math.abs(q.y - p.y) < TILE; }))) continue;
       return { x: c.x, y: c.y, n };
     }

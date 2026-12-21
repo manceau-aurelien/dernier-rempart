@@ -55,9 +55,15 @@ function buildWalls() {
 }
 
 function buildMapCanvas() {
-  if (!mapCv) { mapCv = document.createElement('canvas'); mapCv.width = mapCv.height = GW * 2; }
+  if (!mapCv) mapCv = document.createElement('canvas');
+  if (mapCv.width !== GW * 2 || mapCv.height !== GH * 2) { mapCv.width = GW * 2; mapCv.height = GH * 2; }
   const g = mapCv.getContext('2d');
-  g.fillStyle = '#14120f'; g.fillRect(0, 0, GW * 2, GW * 2);
+  g.fillStyle = '#14120f'; g.fillRect(0, 0, GW * 2, GH * 2);
+  if (World.carte === 'ville') {   // la ville : tous ses niveaux, l'un sous l'autre
+    for (let ty = 0; ty < GH; ty++) for (let tx = 0; tx < GW; tx++) { g.fillStyle = Ville.miniCouleur(ty * GW + tx); g.fillRect(tx * 2, ty * 2, 2, 2); }
+    mapVersion = World.version;
+    return;
+  }
   for (let ty = 0; ty < GW; ty++) for (let tx = 0; tx < GW; tx++) {
     const t = ty * GW + tx;
     if (World.solid[t]) { g.fillStyle = '#6f685c'; g.fillRect(tx * 2, ty * 2, 2, 2); }
@@ -90,6 +96,7 @@ function render() {
     // En visée automatique, la cible change sans cesse : la caméra ne suit pas l'orientation (sinon l'écran tremble).
     const lead = settings.autoAim || (touchMode && !sticks.aim) ? 0 : 40;
     const tx = p.x + Math.cos(p.angle) * lead, ty = p.y + Math.sin(p.angle) * lead;
+    if (Math.abs(ty - R.cam.y) > 900 || Math.abs(tx - R.cam.x) > 900) { R.cam.x = tx; R.cam.y = ty; }   // escalier : la caméra suit d'un coup
     R.cam.x += (tx - R.cam.x) * 0.12;
     R.cam.y += (ty - R.cam.y) * 0.12;
   }
@@ -101,18 +108,26 @@ function render() {
   ctx.fillStyle = '#08090a';
   ctx.fillRect(0, 0, VW, VH);
   ctx.setTransform(S, 0, 0, S, OX, OY);
-  const vx0 = cx - VW / 2 / zoom - 80, vx1 = cx + VW / 2 / zoom + 80, vy0 = cy - VH / 2 / zoom - 80, vy1 = cy + VH / 2 / zoom + 80;
+  // un seul niveau à l'écran (la ville en empile quatre dans le plan) : on ne voit que celui où l'on est
+  const ville = World.carte === 'ville', nb = World.nivDe(inv ? R.cam.y : p.y), bt = World.haut(nb), bb = bt + WORLD;
+  const vx0 = cx - VW / 2 / zoom - 80, vx1 = cx + VW / 2 / zoom + 80, vy0 = Math.max(bt, cy - VH / 2 / zoom - 80), vy1 = Math.min(bb, cy + VH / 2 / zoom + 80);
   const vis = (x, y, m = 0) => x > vx0 - m && x < vx1 + m && y > vy0 - m && y < vy1 + m;
   const tx0 = clamp((vx0 / TILE) | 0, 0, GW - 1), tx1 = clamp((vx1 / TILE) | 0, 0, GW - 1);
-  const ty0 = clamp((vy0 / TILE) | 0, 0, GW - 1), ty1 = clamp((vy1 / TILE) | 0, 0, GW - 1);
+  const ty0 = clamp((vy0 / TILE) | 0, nb * BANDE, nb * BANDE + GW - 1), ty1 = clamp((vy1 / TILE) | 0, nb * BANDE, nb * BANDE + GW - 1);
   const solid = World.solid, roomT = World.roomT;
 
   // sol
+  if (ville) {
+    if (nb === 1 || nb === 2) Ville.dessous(ctx, nb, { x0: tx0, x1: tx1, y0: ty0, y1: ty1 }, vx0, vy0, vx1, vy1);
+    Ville.sol(ctx, tx0, tx1, ty0, ty1);
+    Ville.escaliers(ctx, nb, vis);
+  } else {
   if (!groundPattern) groundPattern = ctx.createPattern(Sprites.groundTile, 'repeat');
   ctx.fillStyle = groundPattern;
   ctx.fillRect(Math.max(0, vx0), Math.max(0, vy0), Math.min(WORLD, vx1) - Math.max(0, vx0), Math.min(WORLD, vy1) - Math.max(0, vy0));
+  }
   // dalles des places + ombres portées des murs
-  for (let y = ty0; y <= ty1; y++) for (let x = tx0; x <= tx1; x++) {
+  if (!ville) for (let y = ty0; y <= ty1; y++) for (let x = tx0; x <= tx1; x++) {
     const t = y * GW + x;
     if (solid[t]) continue;
     if (roomT[t]) {
@@ -306,7 +321,8 @@ function render() {
 
   // murs
   if (!wallSprites) buildWalls();
-  for (let y = ty0; y <= ty1; y++) for (let x = tx0; x <= tx1; x++) {
+  if (ville) Ville.murs(ctx, tx0, tx1, ty0, ty1);
+  else for (let y = ty0; y <= ty1; y++) for (let x = tx0; x <= tx1; x++) {
     const t = y * GW + x;
     if (!solid[t]) continue;
     const mask = (y > 0 && !solid[t - GW] ? 1 : 0) | (x < GW - 1 && !solid[t + 1] ? 2 : 0) | (y < GW - 1 && !solid[t + GW] ? 4 : 0) | (x > 0 && !solid[t - 1] ? 8 : 0);
@@ -354,16 +370,17 @@ function render() {
   };
   if (p.cls === 'soldier' && p.st.radar) for (const c of R.crates) arrow(c.x, c.y, 'rgba(255,210,90,0.85)');
   if (R.relic) arrow(R.relic.x, R.relic.y, 'rgba(200,120,255,' + (0.7 + 0.3 * Math.sin(R.t * 6)) + ')', true);
-  for (const q of R.players) if (!q.local && !q.gone) arrow(q.x, q.y, q.down ? 'rgba(255,70,70,0.95)' : 'rgba(120,255,160,0.85)', q.down);
+  for (const q of R.players) if (!q.local && !q.gone && World.nivDe(q.y) === nb) arrow(q.x, q.y, q.down ? 'rgba(255,70,70,0.95)' : 'rgba(120,255,160,0.85)', q.down);
 
   // obscurité : on ne voit bien qu'autour de soi
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const px = inv ? VW / 2 : VW / 2 + (p.x - cx) * zoom, py = inv ? VH / 2 : VH / 2 + (p.y - cy) * zoom;
-  const lr = Math.max(VW, VH) * (inv ? 0.8 : 0.62);
+  const sousTerre = ville && nb === 3;   // les souterrains : on y voit moins loin
+  const lr = Math.max(VW, VH) * (inv ? 0.8 : 0.62) * (sousTerre ? 0.72 : 1);
   const gr = ctx.createRadialGradient(px, py, lr * 0.3, px, py, lr);
   gr.addColorStop(0, 'rgba(4,6,12,0)');
-  gr.addColorStop(0.6, inv ? 'rgba(4,6,12,0.2)' : 'rgba(4,6,12,0.5)');
-  gr.addColorStop(1, inv ? 'rgba(4,6,12,0.55)' : 'rgba(4,6,12,0.9)');
+  gr.addColorStop(0.6, inv ? 'rgba(4,6,12,0.2)' : sousTerre ? 'rgba(2,4,8,0.7)' : 'rgba(4,6,12,0.5)');
+  gr.addColorStop(1, inv ? 'rgba(4,6,12,0.55)' : sousTerre ? 'rgba(2,4,8,0.97)' : 'rgba(4,6,12,0.9)');
   ctx.fillStyle = gr;
   ctx.fillRect(0, 0, VW, VH);
   if (R.furyT > 0) {
@@ -752,19 +769,30 @@ function bar(x, y, w, h, frac, col, bg, label, flash) {
 function drawMap(mx, my, ms, big) {
   if (mapVersion !== World.version) buildMapCanvas();
   const p = me();
+  // la ville : on montre le niveau où l'on est (ou que regarde l'Invocateur) ; le reste est décalé hors du cadre
+  const nb = World.nivDe(R.role === 'inv' ? R.cam.y : p.y), oy = World.haut(nb), ville = World.carte === 'ville';
   ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(mx - 3, my - 3, ms + 6, ms + 6);
   ctx.globalAlpha = big ? 0.95 : 0.85;
-  ctx.drawImage(mapCv, mx, my, ms, ms);
+  ctx.drawImage(mapCv, 0, nb * BANDE * 2, GW * 2, GW * 2, mx, my, ms, ms);
   ctx.globalAlpha = 1;
   ctx.strokeStyle = 'rgba(255,255,255,0.25)'; ctx.lineWidth = 1; ctx.strokeRect(mx - 3, my - 3, ms + 6, ms + 6);
   const k = ms / WORLD, N = MAZE_N, cs = PITCH * TILE * k;
-  // chaleur de la horde
+  if (ville) {
+    ctx.font = 'bold ' + (big ? 16 : 11) + 'px system-ui, sans-serif'; ctx.textAlign = 'left';
+    const lh = big ? 22 : 16, ly = my + ms - lh;
+    ctx.fillStyle = 'rgba(0,0,0,0.72)'; ctx.fillRect(mx, ly, ctx.measureText(NIV_NOMS[nb]).width + 12, lh);
+    ctx.fillStyle = nb === 3 ? '#a8d8ff' : nb ? '#ffe7a0' : '#e8e8e8'; ctx.fillText(NIV_NOMS[nb], mx + 6, ly + lh - (big ? 6 : 4));
+  }
+  ctx.save();
+  ctx.beginPath(); ctx.rect(mx - 3, my - 3, ms + 6, ms + 6); ctx.clip();
+  ctx.translate(0, -oy * k);
+  // chaleur de la horde (au niveau affiché)
   const h = R.heat;
-  for (let cy = 0; cy < N; cy++) for (let cx = 0; cx < N; cx++) {
-    const v = h[cy * N + cx];
+  for (let cy = 0; cy < HEAT_RANGS; cy++) for (let cx = 0; cx < N; cx++) {
+    const v = h[(nb * HEAT_RANGS + cy) * N + cx];
     if (!v) continue;
     ctx.fillStyle = 'rgba(255,' + (v > 140 ? 90 : 40) + ',30,' + Math.min(0.85, 0.18 + v / 300) + ')';
-    ctx.fillRect(mx + (cx * PITCH + 0.5) * TILE * k, my + (cy * PITCH + 0.5) * TILE * k, cs, cs);
+    ctx.fillRect(mx + (cx * PITCH + 0.5) * TILE * k, my + (oy + (cy * PITCH + 0.5) * TILE) * k, cs, cs);
   }
   if (R.shift) {
     for (const [list, col] of [[R.shift.close, '#ff5030'], [R.shift.open, '#5adcff']]) {
@@ -789,6 +817,17 @@ function drawMap(mx, my, ms, big) {
   ctx.strokeStyle = 'rgba(255,255,255,0.4)'; ctx.lineWidth = 1;
   const vw = VW / zoom * k, vh = VH / zoom * k;
   ctx.strokeRect(mx + R.cam.x * k - vw / 2, my + R.cam.y * k - vh / 2, vw, vh);
+  ctx.restore();
+  // héros à un autre niveau : un rond creux et une flèche vers le haut ou le bas
+  if (ville) for (const q of R.players) {
+    const nq = World.nivDe(q.y);
+    if (q.gone || nq === nb) continue;
+    const x = mx + q.x * k, y = my + (q.y - World.haut(nq)) * k, monte = NIV_ORDRE.indexOf(nq) > NIV_ORDRE.indexOf(nb);
+    ctx.strokeStyle = q.down ? '#ff5050' : q.local ? '#ffffff' : '#7dff9a'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(x, y, big ? 6 : 4.5, 0, TAU); ctx.stroke();
+    ctx.fillStyle = ctx.strokeStyle; ctx.font = 'bold ' + (big ? 13 : 10) + 'px system-ui'; ctx.textAlign = 'center';
+    ctx.fillText(monte ? '▲' : '▼', x, y - (big ? 9 : 7));
+  }
 }
 
 function drawHud() {
@@ -931,16 +970,17 @@ function drawHud() {
       ? ['Pouce gauche : se déplacer · pouce droit : viser et ' + (p.cls === 'samurai' ? 'frapper' : 'tirer'),
         'Sans le pouce droit, votre héros vise et attaque tout seul', 'Boutons à droite : pouvoirs' + (p.cls === 'soldier' ? ' · 🔄 : changer d\'arme' : '') + ' · touchez la carte pour l\'agrandir']
       : p.cls === 'samurai'
-      ? ['ZQSD / WASD : se déplacer · Tab : carte du labyrinthe', 'Souris : viser · Clic gauche : sabre (coûte du Ki)', 'Clic droit ou E : Poussée' + (st.dash ? ' · Espace : Pas du vent' : ''),
+      ? ['ZQSD / WASD : se déplacer · Tab : ' + (World.carte === 'ville' ? 'carte du niveau' : 'carte du labyrinthe'), 'Souris : viser · Clic gauche : sabre (coûte du Ki)', 'Clic droit ou E : Poussée' + (st.dash ? ' · Espace : Pas du vent' : ''),
         (st.stasis ? 'F : Stase temporelle' : '') + (st.ult ? ' · R : Tempête de lames' : '')]
       : p.cls === 'major'
-      ? ['ZQSD / WASD : se déplacer · Tab : carte du labyrinthe', 'Souris : viser · Clic gauche : pistolet',
+      ? ['ZQSD / WASD : se déplacer · Tab : ' + (World.carte === 'ville' ? 'carte du niveau' : 'carte du labyrinthe'), 'Souris : viser · Clic gauche : pistolet',
         '1-4 : invoquer (' + TROUPES.filter((D, i) => st.troupe[i].ok).map(D => D.nom.toLowerCase()).join(', ') + ') : ils se battent seuls et vous protègent',
         'R : à l\'assaut, la troupe va chercher la horde ; R encore : elle se replie près de vous, les gardiens font le mur',
         [st.roll && 'Espace : repli', st.ecran && 'Clic droit / E : écran', st.fumigene && 'F : fumigène'].filter(Boolean).join(' · ')]
-      : ['ZQSD / WASD : se déplacer · Tab : carte du labyrinthe', 'Souris : viser · Clic gauche : tirer · 1-6 / molette : arme', 'Les caisses de munitions sont dispersées dans le labyrinthe',
+      : ['ZQSD / WASD : se déplacer · Tab : ' + (World.carte === 'ville' ? 'carte du niveau' : 'carte du labyrinthe'), 'Souris : viser · Clic gauche : tirer · 1-6 / molette : arme', 'Les caisses de munitions sont dispersées ' + (World.carte === 'ville' ? 'dans la ville' : 'dans le labyrinthe'),
         (st.grenades ? 'Clic droit / E : grenade' : '') + (st.roll ? ' · Espace : roulade' : '') + (st.adren ? ' · F : adrénaline' : '') + (st.turret ? ' · R : tourelle' : '')];
     lines.push('Le rouge sur la carte, c\'est la horde. Les losanges violets sont des reliques.');
+    if (World.carte === 'ville') lines.push('Escaliers (▲ ▼) : on change de niveau. La horde vous suit partout, mais pas en même temps.');
     if (touchMode && VH > VW) lines.unshift('📱 Tournez le téléphone : en paysage, on voit plus loin');
     ctx.font = '600 ' + (small ? 12 : 14) + 'px system-ui, sans-serif'; ctx.textAlign = 'center';
     const ls = lines.filter(l => l.trim()), lh = small ? 17 : 20, bh = ls.length * lh + 16, by = small ? VH * 0.56 : VH * 0.62;

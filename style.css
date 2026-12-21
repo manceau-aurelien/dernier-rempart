@@ -370,3 +370,10 @@ button { font-family: inherit; color: inherit; }
 .coop-roles .role.absent { opacity: 0.35; border-style: dashed; }
 /* le Major a jusqu'à sept boutons tactiles : trois colonnes sur un téléphone couché, pour ne pas couvrir la mini-carte */
 @media (max-height: 500px) { #touch-btns.nombreux { width: 190px; } }
+
+/* Invocateur : niveaux de la ville (21/12/2026) */
+#inv-niv { display: flex; flex-direction: column; align-items: center; gap: 4px; margin-bottom: 4px; }
+#inv-niv[hidden] { display: none; }
+#inv-niv button { width: 44px; height: 34px; border-radius: 10px; background: rgba(0,0,0,.55); color: #ffe7a0; border: 2px solid rgba(255,255,255,.2); font-size: 16px; cursor: pointer; }
+#inv-niv button:disabled { opacity: .3; cursor: default; }
+#inv-niv span { font: 600 12px system-ui, sans-serif; color: #f0e6d0; background: rgba(0,0,0,.55); padding: 2px 8px; border-radius: 8px; white-space: nowrap; }

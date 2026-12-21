@@ -5,6 +5,7 @@
 const TAU = Math.PI * 2;
 const CELL = 64;
 const GN = Math.ceil(WORLD / CELL) + 2;
+const GNY = Math.ceil(BANDE * NIV_MAX * TILE / CELL) + 2;   // la ville empile ses niveaux en hauteur
 const ALIVE_CAP = 1500;
 
 let canvas, ctx, VW = 800, VH = 600, dpr = 1, zoom = 1;
@@ -143,7 +144,7 @@ function moveInput() {
 }
 
 /* ---------------- Grille spatiale (zombies) ---------------- */
-const grid = Array.from({ length: GN * GN }, () => []);
+const grid = Array.from({ length: GN * GNY }, () => []);
 const usedCells = [];
 function gridClear() {
   for (const c of usedCells) c.length = 0;
@@ -155,7 +156,7 @@ function gridBuild() {
   for (let i = 0; i < zs.length; i++) {
     const z = zs[i];
     if (z.dead) continue;
-    const cx = clamp((z.x / CELL) | 0, 0, GN - 1), cy = clamp((z.y / CELL) | 0, 0, GN - 1);
+    const cx = clamp((z.x / CELL) | 0, 0, GN - 1), cy = clamp((z.y / CELL) | 0, 0, GNY - 1);
     const c = grid[cy * GN + cx];
     if (!c.length) usedCells.push(c);
     c.push(z);
@@ -163,7 +164,7 @@ function gridBuild() {
 }
 function near(x, y, r, fn) {
   const x0 = clamp(((x - r) / CELL) | 0, 0, GN - 1), x1 = clamp(((x + r) / CELL) | 0, 0, GN - 1);
-  const y0 = clamp(((y - r) / CELL) | 0, 0, GN - 1), y1 = clamp(((y + r) / CELL) | 0, 0, GN - 1);
+  const y0 = clamp(((y - r) / CELL) | 0, 0, GNY - 1), y1 = clamp(((y + r) / CELL) | 0, 0, GNY - 1);
   for (let cy = y0; cy <= y1; cy++) for (let cx = x0; cx <= x1; cx++) {
     const c = grid[cy * GN + cx];
     for (let i = 0; i < c.length; i++) if (!c[i].dead) fn(c[i]);
@@ -381,7 +382,9 @@ FX.relic = (kind, x, y, pid) => {
 };
 FX.shiftwarn = (open, close, dur) => {
   R.shift = { open, close, t: dur, max: dur };
-  R.banner = { text: 'LE LABYRINTHE SE RECONFIGURE', sub: 'Des murs se lèvent, d\'autres tombent…', t: 0, dur: 3 };
+  R.banner = World.carte === 'ville'
+    ? { text: 'LA VILLE BOUGE', sub: 'Des barricades tombent, d\'autres se dressent… une passerelle va céder', t: 0, dur: 3 }
+    : { text: 'LE LABYRINTHE SE RECONFIGURE', sub: 'Des murs se lèvent, d\'autres tombent…', t: 0, dur: 3 };
   Sfx.wave();
 };
 FX.shift = (open, close) => {
@@ -393,6 +396,8 @@ FX.shift = (open, close) => {
     for (let i = 0; i < 6; i++) particle(x + rand(-20, 20), y + rand(-20, 20), rand(-60, 60), rand(-60, 60), rand(0.6, 1.2), rand(10, 18), 'rgba(90,85,75,0.5)', 'smoke');
   }
   Sfx.boom(); shake(7);
+  // une passerelle a cédé : ceux qui étaient dessus tombent dans la rue (le héros de cette machine, ici)
+  for (const p of R.players) if ((p.local || p.sim) && !p.gone && World.chute(p)) { if (p.local) { addText(p.x, p.y - 30, 'La passerelle cède !', '#ffb070', 1.2, 1.4); shake(10); } p.hp = Math.max(1, p.hp - p.maxHp * 0.1); }
   if (R.auth) { afterShift(); Cartes.apresReconfig(); }
 };
 FX.crateOpen = (x, y, msgs, pid) => {
