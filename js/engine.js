@@ -260,11 +260,14 @@ FX.shot = (pid, k, mx, my, arr) => {
     particle(p.x + -dy * 8, p.y + dx * 8, -dy * rand(60, 120) + rand(-20, 20), dx * rand(60, 120) + rand(-20, 20), 0.5, 1.6, '#d8b048', 'shell');
   }
 };
-FX.shell = (pid, mx, my, angle, life) => {
+FX.shell = (pid, mx, my, angles, life) => {
   const p = R.players[pid], w = p.st.weapons.launcher;
   const previewed = replaying && consumeAttackPreview(p, 'shell');
-  R.bullets.push({ kind: 'shell', owner: pid, x: mx, y: my, px: p.x, py: p.y, vx: Math.cos(angle) * w.speed, vy: Math.sin(angle) * w.speed, r: 6,
-    dmg: w.dmg, radius: w.radius, life, pierce: 0, hit: [] });
+  const list = Array.isArray(angles) ? angles : [angles];
+  for (const angle of list) {
+    R.bullets.push({ kind: 'shell', owner: pid, x: mx, y: my, px: p.x, py: p.y, vx: Math.cos(angle) * w.speed, vy: Math.sin(angle) * w.speed, r: 6,
+      dmg: w.dmg, radius: w.radius, life, pierce: 0, hit: [] });
+  }
   if (!previewed) { p.muzzle = 0.08; p.recoil = 1; }
   if (!previewed && audible(p.x, p.y)) Sfx.thump();
 };
@@ -286,13 +289,18 @@ FX.ashot = (x, y, px, py, ang, rang, dmg, pierce, portee) => {
     dmg, pierce, life: portee / sp, hit: [], color: rang === 4 ? '#ffb070' : '#c8ffb0' });
   if (audible(x, y)) { if (rang === 1) Sfx.shot(); else Sfx.rifle(); }
 };
-FX.flame = (pid, mx, my, angle) => {
+FX.flame = (pid, mx, my, angle, tir = 1) => {
   const p = R.players[pid], w = p.st.weapons.flamer;
   const previewed = replaying && consumeAttackPreview(p, 'flame');
   if (!audible(p.x, p.y)) return;
-  for (let i = 0; i < 2; i++) {
-    const a = angle + rand(-w.arc / 2, w.arc / 2) * 0.8, sp = rand(w.range * 1.6, w.range * 2.6);
-    particle(mx, my, Math.cos(a) * sp, Math.sin(a) * sp, rand(0.3, 0.45), rand(5, 9), null, 'fire');
+  const jets = Math.max(1, tir || 1);
+  const parJet = touchMode && jets >= 4 ? 1 : 2;
+  for (let j = 0; j < jets; j++) {
+    const ja = angle + (j - (jets - 1) / 2) * 0.12;
+    for (let i = 0; i < parJet; i++) {
+      const a = ja + rand(-w.arc / 2, w.arc / 2) * 0.8, sp = rand(w.range * 1.6, w.range * 2.6);
+      particle(mx, my, Math.cos(a) * sp, Math.sin(a) * sp, rand(0.3, 0.45), rand(5, 9), null, 'fire');
+    }
   }
   if (!previewed) Sfx.flame();
 };

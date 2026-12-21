@@ -693,14 +693,17 @@ function fire(p, st, w) {
   const dx = Math.cos(p.angle), dy = Math.sin(p.angle);
   let mx = p.x + dx * 26 + -dy * 6, my = p.y + dy * 26 + dx * 6;
   if (World.solidAt(mx, my)) { mx = p.x + dx * 8; my = p.y + dy * 8; }
+  const tir = w.infinite || R.furyT > 0 ? (w.count || 1) : Math.min(w.count || 1, p.ammo[k]);
   if (k === 'flamer') {
-    flameTick(p, w);
-    fx('flame', p.id, mx, my, p.angle);
+    flameTick(p, w, tir);
+    fx('flame', p.id, mx, my, p.angle, tir);
   } else if (k === 'launcher') {
     const d = Math.min(w.range, Math.max(80, Math.hypot(p.aimX - p.x, p.aimY - p.y)));
-    fx('shell', p.id, mx, my, p.angle, d / w.speed);
+    const angles = [];
+    for (let i = 0; i < tir; i++) angles.push(Math.round((p.angle + (i - (tir - 1) / 2) * 0.12) * 1000) / 1000);
+    fx('shell', p.id, mx, my, tir > 1 ? angles : angles[0], d / w.speed);
   } else {
-    const n = k === 'shotgun' ? w.pellets : w.count || 1;
+    const n = k === 'shotgun' ? w.pellets * tir : tir;
     const arr = [];
     for (let i = 0; i < n; i++) {
       let a = p.angle;
@@ -711,21 +714,26 @@ function fire(p, st, w) {
     }
     fx('shot', p.id, k, mx, my, arr);
   }
-  if (!w.infinite && R.furyT <= 0 && !(w.thrift && Math.random() < w.thrift)) {
-    p.ammo[k]--;
+  if (!w.infinite && R.furyT <= 0) {
+    p.ammo[k] -= tir;
     if (p.ammo[k] <= 0) { p.ammo[k] = 0; p.weapon = bestWeapon(p); fx('psfx', p.id, 'empty'); }
   }
 }
 
-function flameTick(p, w) {
+function flameTick(p, w, tir = 1) {
   const range = w.range;
   near(p.x, p.y, range + 40, z => {
     const dx = z.x - p.x, dy = z.y - p.y, d = Math.hypot(dx, dy);
     if (d - z.r > range) return;
-    if (Math.abs(angDiff(Math.atan2(dy, dx), p.angle)) > w.arc / 2 + Math.atan2(z.r, Math.max(d, 1))) return;
-    if (!World.los(p.x, p.y, z.x, z.y)) return;
-    hitZombie(z, w.dmg, { canCrit: false, silent: true, p });
-    z.burn = 2.5; z.burnDps = Math.max(z.burnDps, w.burn * R.dmgMult); z.burnBy = p;
+    const zAng = Math.atan2(dy, dx);
+    const tol = w.arc / 2 + Math.atan2(z.r, Math.max(d, 1));
+    let hits = 0;
+    for (let i = 0; i < tir; i++) {
+      if (Math.abs(angDiff(zAng, p.angle + (i - (tir - 1) / 2) * 0.12)) <= tol) hits++;
+    }
+    if (!hits || !World.los(p.x, p.y, z.x, z.y)) return;
+    hitZombie(z, w.dmg * hits, { canCrit: false, silent: true, p });
+    z.burn = 2.5; z.burnDps = Math.max(z.burnDps, w.burn * hits * R.dmgMult); z.burnBy = p;
   });
 }
 

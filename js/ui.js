@@ -336,7 +336,7 @@ const UI = (() => {
   /* ---------------- Salon en ligne à trois ----------------
      Trois rôles : Rōnin, Soldat, Invocateur. Places : 0 = l'hôte, 1 et 2 = les invités. Un rôle sans joueur est tenu par l'IA
      (avec l'arbre de l'hôte pour ce rôle). Chaque joueur garde ses âmes et ses arbres. */
-  const NET_VERSION = 16;   // 12 : bulle de la tourelle et brèches ; 13 : le Major et sa troupe ; 14 : ses ordres ; 15 : les deux ordres sur R ; 16 : la ville
+  const NET_VERSION = 17;   // 12 : bulle de la tourelle et brèches ; 13 : le Major et sa troupe ; 14 : ses ordres ; 15 : les deux ordres sur R ; 16 : la ville ; 17 : tir multiple sur toutes les armes
   // Deux héros sur trois par partie : coop.roles[r] = place du joueur, 'ia', ou 'absent' (le héros qui ne joue pas)
   const ROLES = ['samurai', 'soldier', 'major', 'invocateur'];
   const NOM_ROLE = { samurai: 'Le Rōnin', soldier: 'Le Soldat', major: 'Le Major', invocateur: "L'Invocateur" };

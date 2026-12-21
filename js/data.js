@@ -160,9 +160,6 @@ const TREES = {
       { id: 'pis_pierce', name: 'Balles perforantes', icon: '📌', max: 3, cost: 50, mult: 1.9, ultCost: 5.5, x: 0, y: 2, req: [['pis_rate', 2]],
         desc: 'Les balles traversent davantage de zombies (pistolet, pompe, fusil, mitrailleuse) : alignez la horde dans un couloir.',
         fx: l => 'Pistolet : traverse ' + (l >= 3 ? 7 : 2 + l) + ' zombies · autres armes : +' + (l >= 3 ? 4 : l) },
-      { id: 'pis_dual', name: 'Pistolets jumelés', icon: '✌️', max: 2, cost: 180, mult: 2.2, ultCost: 5.5, x: 0.5, y: 3, req: [['pis_pierce', 1], ['pis_crit', 2]],
-        desc: 'Le pistolet tire plusieurs balles à la fois, et les autres armes ont une chance de tirer sans consommer de munition.',
-        fx: l => (l >= 2 ? 4 : 1 + l) + ' balle' + (l ? 's' : '') + ' par tir · ' + (l >= 2 ? 50 : 20 * l) + ' % de tirs gratuits' },
 
       // --- Armes ---
       { id: 'w_shotgun', name: 'Fusil à pompe', icon: '💣', max: 10, cost: 20, mult: 1.38, x: 2.75, y: 0,
@@ -171,15 +168,19 @@ const TREES = {
       { id: 'w_rifle', name: 'Fusil d\'assaut', icon: '🪖', max: 10, cost: 45, mult: 1.38, x: 2.75, y: 1, req: [['w_shotgun', 1]],
         desc: 'Débloque le fusil d\'assaut : tir automatique rapide et précis.',
         fx: l => !l ? 'Non débloqué' : l >= 10 ? '+180 % de dégâts, balles perforantes' : pc(0.11 * (l - 1)) + ' de dégâts' },
-      { id: 'w_flamer', name: 'Lance-flammes', icon: '🔥', max: 10, cost: 70, mult: 1.38, x: 2.25, y: 2, req: [['w_rifle', 1]],
+      { id: 'w_flamer', name: 'Lance-flammes', icon: '🔥', max: 10, cost: 70, mult: 1.38, x: 1.65, y: 2, req: [['w_rifle', 1]],
         desc: 'Débloque le lance-flammes : un cône de feu idéal dans les goulots d\'étranglement.',
         fx: l => !l ? 'Non débloqué' : l >= 10 ? '+180 % de dégâts et brûlure, portée +35 %' : pc(0.11 * (l - 1)) + ' de dégâts et de brûlure' },
-      { id: 'w_launcher', name: 'Lance-grenades', icon: '🎇', max: 10, cost: 70, mult: 1.38, x: 3.25, y: 2, req: [['w_rifle', 1]],
+      { id: 'w_launcher', name: 'Lance-grenades', icon: '🎇', max: 10, cost: 70, mult: 1.38, x: 3.7, y: 2, req: [['w_rifle', 1]],
         desc: 'Débloque le lance-grenades : des obus qui explosent au contact.',
         fx: l => !l ? 'Non débloqué' : l >= 10 ? '+180 % de dégâts, +65 % de rayon' : pc(0.11 * (l - 1)) + ' de dégâts, ' + pc(0.05 * (l - 1)) + ' de rayon' },
       { id: 'w_minigun', name: 'Mitrailleuse lourde', icon: '🌪️', max: 10, cost: 150, mult: 1.38, x: 2.75, y: 3, req: [['w_launcher', 2], ['w_flamer', 1]],
         desc: 'Débloque la mitrailleuse : un déluge de balles, mais ralentit le déplacement (sauf au rang ultime).',
         fx: l => !l ? 'Non débloqué' : l >= 10 ? '+180 % de dégâts, aucun ralentissement' : pc(0.11 * (l - 1)) + ' de dégâts' },
+      { id: 'pis_dual', name: 'Armes jumelées', icon: '✌️', max: 2, costs: [5000, 10000], x: 2.75, y: 4,
+        req: [['pis_pierce', 3], ['w_flamer', 5], ['w_launcher', 5], ['w_minigun', 5]],
+        desc: 'Compétence ultime : toutes les armes tirent plusieurs projectiles à la fois (pistolet, pompe, fusil, lance-flammes, lance-grenades et mitrailleuse). Le pistolet reste illimité ; pour les autres armes, les munitions partent autant de fois plus vite.',
+        fx: l => !l ? 'Tir normal (1 balle par tir)' : (l >= 2 ? '4' : '2') + ' balles par tir sur toutes les armes (×' + (l >= 2 ? '4' : '2') + ' gerbes, jets, obus) · munitions ' + (l >= 2 ? '4' : '2') + ' fois plus vite' },
 
       // --- Logistique ---
       { id: 'log_crate', name: 'Caisses garnies', icon: '📦', max: 12, cost: 12, mult: 1.45, x: 5.25, y: 0,
@@ -258,11 +259,12 @@ for (const k in TREES) {
   TREES[k].byId = {};
   // coûts exponentiels : chaque niveau coûte nettement plus que le précédent
   // et les compétences profondes (plus bas dans l'arbre) coûtent plus cher
-  for (const n of TREES[k].nodes) { if (n.mult > 1) n.mult += 0.18; n.cost = Math.round(n.cost * (1 + 1.2 * Math.floor(n.y))); }
+  for (const n of TREES[k].nodes) { if (!n.costs) { if (n.mult > 1) n.mult += 0.18; n.cost = Math.round(n.cost * (1 + 1.2 * Math.floor(n.y))); } }
   for (const n of TREES[k].nodes) TREES[k].byId[n.id] = n;
 }
 
 function nodeCost(node, lvl) {
+  if (node.costs) return node.costs[lvl];
   let c = node.cost * Math.pow(node.mult, lvl);
   // Le dernier rang d'une compétence demande énormément plus de points
   if (node.max > 1 && lvl === node.max - 1) {
@@ -391,6 +393,7 @@ function computeStats(cls, levels) {
     const crateMult = 1 + (L('log_crate') >= 12 ? 2.5 : 0.15 * L('log_crate'));
     const capMult = 1 + (L('log_cap') >= 6 ? 2.0 : 0.25 * L('log_cap'));
     const startFrac = L('log_start') >= 8 ? 1.0 : 0.08 * L('log_start');
+    const count = L('pis_dual') >= 2 ? 4 : 1 + L('pis_dual');
     const W = {};
     W.pistol = {
       unlocked: true,
@@ -398,7 +401,7 @@ function computeStats(cls, levels) {
       rate: 3.8 * (1 + (L('pis_rate') >= 12 ? 1.5 : 0.08 * L('pis_rate'))),
       spread: 0.04, speed: 980, range: 620,
       pierce: L('pis_pierce') >= 3 ? 7 : 2 + L('pis_pierce'),
-      count: L('pis_dual') >= 2 ? 4 : 1 + L('pis_dual'),
+      count,
       infinite: true,
     };
     W.shotgun = {
@@ -440,13 +443,12 @@ function computeStats(cls, levels) {
       crate: 260,
       slow: L('w_minigun') >= 10 ? 1.0 : 0.62,
     };
-    // Branche Maniement : dégâts, cadence, perforation et économie pour TOUTES les armes.
+    // Branche Maniement : dégâts, cadence, perforation et tir multiple pour TOUTES les armes.
     // Fusil, mitrailleuse et lance-flammes ont une cadence plafonnée : au-delà, le bonus devient des dégâts
     // (le jeu reste fluide et le coop n'est pas noyé sous les tirs).
     const allDmg = 1 + (L('pis_dmg') >= 20 ? 4.0 : 0.14 * L('pis_dmg'));
     const allRate = 1 + (L('pis_rate') >= 12 ? 1.5 : 0.08 * L('pis_rate'));
     const allPierce = L('pis_pierce') >= 3 ? 4 : L('pis_pierce');
-    const thrift = L('pis_dual') >= 2 ? 0.5 : 0.2 * L('pis_dual');
     const RATE_CAP = { rifle: 13, minigun: 28, flamer: 18 };
     for (const k of WEAPON_ORDER) {
       const w = W[k];
@@ -457,7 +459,7 @@ function computeStats(cls, levels) {
       w.dmg *= gain;
       if (w.burn) w.burn *= gain;
       if (w.pierce) w.pierce += allPierce;
-      w.thrift = thrift;
+      w.count = count;
       const baseCrate = w.crate;
       w.crate = Math.max(1, Math.round(baseCrate * crateMult));
       w.cap = Math.max(w.crate, Math.round(w.crate * 2.5 * capMult));
