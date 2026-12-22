@@ -60,6 +60,13 @@
           <p class="desc">Seul, il est faible. Il invoque des <b>soldats</b>, des <b>cogneurs</b>, des <b>gardiens</b> et des <b>soigneurs</b> qui se battent d'eux-mêmes et le protègent. Cinq arbres : le sien, et un par invocation.</p>
           <p class="meta"><span class="best"></span> · <span class="spent"></span></p>
         </button>
+        <button class="class-card" data-cls="medium">
+          <div class="portrait medium"></div>
+          <h2>Le Médium</h2>
+          <p class="tag">Télékinésie : la horde est son arme</p>
+          <p class="desc">Il <b>soulève</b> les zombies à distance, puis les <b>lance</b> sur les autres ou les écrase contre les murs. Ses débris vont et viennent, son <b>puits de gravité</b> tasse la horde pour toute l'équipe. C'est le plus fragile des héros.</p>
+          <p class="meta"><span class="best"></span> · <span class="spent"></span></p>
+        </button>
         <button class="class-card" data-cls="invocateur">
           <div class="portrait invocateur">🃏</div>
           <h2>L'Invocateur</h2>
@@ -102,6 +109,7 @@
         <button class="tree-tab" data-cls="samurai">Rōnin</button>
         <button class="tree-tab" data-cls="soldier">Soldat</button>
         <button class="tree-tab" data-cls="major">Major</button>
+        <button class="tree-tab" data-cls="medium">Médium</button>
         <button class="tree-tab" data-cls="invocateur">Invocateur</button>
       </div>
       <div class="tree-souls">👻 <span id="tree-souls">0</span></div>
@@ -125,7 +133,7 @@
   <section id="scr-coop" class="screen overlay solid">
     <div class="panel wide coop">
       <h2>👥 Coop en ligne</h2>
-      <p class="coop-intro">Jusqu'à trois joueurs, chacun sur son écran : deux héros parmi <b>le Rōnin</b>, <b>le Soldat</b> et <b>le Major</b>, plus <b>l'Invocateur</b>. Un rôle sans joueur est tenu par l'IA. Chacun garde ses âmes et ses arbres. Si les deux héros tombent, la partie s'arrête.</p>
+      <p class="coop-intro">Jusqu'à trois joueurs, chacun sur son écran : deux héros parmi <b>le Rōnin</b>, <b>le Soldat</b>, <b>le Major</b> et <b>le Médium</b>, plus <b>l'Invocateur</b>. Un rôle sans joueur est tenu par l'IA. Chacun garde ses âmes et ses arbres. Si les deux héros tombent, la partie s'arrête.</p>
       <button id="btn-coop-profile" class="profile-chip" title="Changer de partie">📁 Partie utilisée : <b id="coop-profile">Ma partie</b> <span>changer</span></button>
       <div id="coop-idle" class="coop-idle">
         <button id="btn-coop-host" class="btn primary big">Créer une partie</button>
@@ -226,6 +234,7 @@
   <script src="js/data.js"></script>
   <script src="js/arbre-invocateur.js"></script>
   <script src="js/arbre-major.js"></script>
+  <script src="js/arbre-medium.js"></script>
   <script src="js/audio.js"></script>
   <script src="js/sprites.js"></script>
   <script src="js/world.js"></script>
@@ -235,6 +244,7 @@
   <script src="js/ia.js"></script>
   <script src="js/cartes.js"></script>
   <script src="js/major.js"></script>
+  <script src="js/medium.js"></script>
   <script src="js/ia-invocateur.js"></script>
   <script src="js/invui.js"></script>
   <script src="js/render.js"></script>

@@ -4,8 +4,8 @@
 const Save = (() => {
   const blank = () => ({
     v: 1, souls: 0, cls: 'samurai',
-    levels: { samurai: {}, soldier: {}, major: {}, invocateur: {} },
-    best: { samurai: 0, soldier: 0, major: 0, invocateur: 0 },
+    levels: { samurai: {}, soldier: {}, major: {}, medium: {}, invocateur: {} },
+    best: { samurai: 0, soldier: 0, major: 0, medium: 0, invocateur: 0 },
     equipe: {},   // qui accompagne chaque classe (coéquipier IA, ou duo de héros pour l'Invocateur)
     totals: { kills: 0, runs: 0, souls: 0 },
     settings: { volume: 0.6, muted: false, dmgNumbers: true, shake: true, autoAim: false, autoAttack: false },
@@ -149,10 +149,11 @@ const UI = (() => {
   }
 
   /* ---------------- Menu principal ---------------- */
-  // Trois héros, deux par partie (le troisième rôle est l'Invocateur).
-  const HEROS = ['samurai', 'soldier', 'major'];
-  const NOM_COURT = { samurai: 'le Rōnin', soldier: 'le Soldat', major: 'le Major' };
-  const DUOS = [['samurai', 'soldier'], ['samurai', 'major'], ['soldier', 'major']];
+  // Quatre héros, deux par partie (le troisième rôle est l'Invocateur).
+  const HEROS = ['samurai', 'soldier', 'major', 'medium'];
+  const NOM_COURT = { samurai: 'le Rōnin', soldier: 'le Soldat', major: 'le Major', medium: 'le Médium' };
+  const DUOS = [];
+  HEROS.forEach((a, i) => HEROS.slice(i + 1).forEach(b => DUOS.push([a, b])));
   function choixEquipe(cls) {
     if (cls === 'invocateur') return DUOS.map(x => ({ v: x.join('+'), t: NOM_COURT[x[0]] + ' et ' + NOM_COURT[x[1]] }));
     return HEROS.filter(h => h !== cls).map(h => ({ v: h, t: NOM_COURT[h] }));
@@ -173,7 +174,7 @@ const UI = (() => {
     $('#equipe-lbl').textContent = d.cls === 'invocateur' ? 'Héros à protéger :' : 'Votre coéquipier :';
     $('#menu-souls').textContent = nf(d.souls);
     $('#menu-profile').textContent = Save.activeName;
-    for (const cls of ['samurai', 'soldier', 'major', 'invocateur']) {
+    for (const cls of ['samurai', 'soldier', 'major', 'medium', 'invocateur']) {
       const card = document.querySelector('.class-card[data-cls="' + cls + '"]');
       card.classList.toggle('sel', d.cls === cls);
       card.querySelector('.best').textContent = d.best[cls] ? 'Record : vague ' + d.best[cls] : 'Jamais joué';
@@ -218,7 +219,7 @@ const UI = (() => {
     box.innerHTML = '';
     const items = Save.list().sort((a, b) => (b.active - a.active) || (b.lastPlayed - a.lastPlayed));
     for (const p of items) {
-      const best = [p.best.samurai ? 'Rōnin vague ' + p.best.samurai : '', p.best.soldier ? 'Soldat vague ' + p.best.soldier : '', p.best.major ? 'Major vague ' + p.best.major : ''].filter(Boolean).join(' · ') || 'Jamais jouée';
+      const best = [p.best.samurai ? 'Rōnin vague ' + p.best.samurai : '', p.best.soldier ? 'Soldat vague ' + p.best.soldier : '', p.best.major ? 'Major vague ' + p.best.major : '', p.best.medium ? 'Médium vague ' + p.best.medium : ''].filter(Boolean).join(' · ') || 'Jamais jouée';
       const when = p.lastPlayed ? new Date(p.lastPlayed).toLocaleDateString('fr-FR') : '';
       const it = el('div', 'save-item' + (p.active ? ' active' : ''));
       const main = el('div', 'si-main');
@@ -336,10 +337,10 @@ const UI = (() => {
   /* ---------------- Salon en ligne à trois ----------------
      Trois rôles : Rōnin, Soldat, Invocateur. Places : 0 = l'hôte, 1 et 2 = les invités. Un rôle sans joueur est tenu par l'IA
      (avec l'arbre de l'hôte pour ce rôle). Chaque joueur garde ses âmes et ses arbres. */
-  const NET_VERSION = 17;   // 12 : bulle de la tourelle et brèches ; 13 : le Major et sa troupe ; 14 : ses ordres ; 15 : les deux ordres sur R ; 16 : la ville ; 17 : tir multiple sur toutes les armes
-  // Deux héros sur trois par partie : coop.roles[r] = place du joueur, 'ia', ou 'absent' (le héros qui ne joue pas)
-  const ROLES = ['samurai', 'soldier', 'major', 'invocateur'];
-  const NOM_ROLE = { samurai: 'Le Rōnin', soldier: 'Le Soldat', major: 'Le Major', invocateur: "L'Invocateur" };
+  const NET_VERSION = 18;   // 12 : bulle de la tourelle et brèches ; 13 : le Major et sa troupe ; 14 : ses ordres ; 15 : les deux ordres sur R ; 16 : la ville ; 17 : tir multiple sur toutes les armes ; 18 : le Médium
+  // Deux héros sur quatre par partie : coop.roles[r] = place du joueur, 'ia', ou 'absent' (les héros qui ne jouent pas)
+  const ROLES = ['samurai', 'soldier', 'major', 'medium', 'invocateur'];
+  const NOM_ROLE = { samurai: 'Le Rōnin', soldier: 'Le Soldat', major: 'Le Major', medium: 'Le Médium', invocateur: "L'Invocateur" };
   const duoActif = r => HEROS.filter(h => r && r[h] !== undefined && r[h] !== 'absent');
   const coop = { role: null, place: 0, roles: null, peers: {}, status: '', busy: false };
   // rôle tenu par une place (null : aucun)
@@ -606,6 +607,14 @@ const UI = (() => {
       'Autorité ne compte que si la troupe se bat près de vous (350 px) : restez au milieu du groupe.',
       'Le soigneur relève les héros à terre, même vous.',
       'Chaque invocation s\'améliore à part : mieux vaut deux arbres solides que quatre arbres timides.',
+    ] : sum.cls === 'medium' ? [
+      'Un zombie lancé frappe selon sa propre vie : une Brute vaut mieux que quatre Rôdeurs, surtout contre un boss.',
+      'Dos à un couloir, lancez vers le mur : ceux qui s\'y écrasent perdent une grosse part de leur vie.',
+      'Tant que vous tenez des zombies, vos débris s\'arrêtent : saisissez, visez, lancez.',
+      'Le puits de gravité tasse la horde : posez-le juste avant la grenade du Soldat, le napalm ou votre propre lancer.',
+      'Un Gonflé lancé dans la foule est une bombe : avec Bombe vivante, il ne blesse plus les héros.',
+      'Dans la ville, depuis une passerelle, lancez-les par-dessus le bord : la chute fait le reste.',
+      'Vous êtes le plus fragile des héros : la Lévitation sort d\'un encerclement, l\'Apesanteur l\'arrête.',
     ] : [
       'Vous commencez avec très peu de munitions lourdes : utilisez le pistolet et cherchez vite les caisses dans les ruines !',
       'Dans un couloir, la horde se tasse : le fusil à pompe, le lance-flammes et les grenades (qui passent par-dessus les murs) y font des ravages.',
@@ -636,6 +645,11 @@ const UI = (() => {
       if (st.ecran) defs.push({ a: 'secondary', icon: '🔰', name: 'Écran' });
       if (st.roll) defs.push({ a: 'mobility', icon: '💨', name: 'Repli' });
       if (st.fumigene) defs.push({ a: 'special', icon: '🌫️', name: 'Fumée' });
+    } else if (me.cls === 'medium') {
+      defs.push({ a: 'secondary', icon: '✊', name: 'Saisir' });   // devient « Lancer » tant qu'il tient des zombies
+      if (st.roll) defs.push({ a: 'mobility', icon: '🪶', name: 'Léviter' });
+      if (st.puits) defs.push({ a: 'special', icon: '🌀', name: 'Puits' });
+      if (st.apes) defs.push({ a: 'ultimate', icon: '🌌', name: 'Apesant.' });
     } else {
       if (st.grenades) defs.push({ a: 'secondary', icon: '🧨', name: 'Grenade' });
       if (st.roll) defs.push({ a: 'mobility', icon: '🤸', name: 'Roulade' });
@@ -648,9 +662,10 @@ const UI = (() => {
       const b = el('button', 'tbtn', '<span class="ti">' + d.icon + '</span><span class="tn">' + d.name + '</span><span class="tc"></span>');
       b.dataset.a = d.a;
       const fire = e => { e.preventDefault(); e.stopPropagation(); Game.virtualPress(d.a); b.classList.add('down'); };
-      b.addEventListener('touchstart', fire, { passive: false });
+      let doigt = -1e9;   // un toucher est parfois suivi d'un clic simulé : il ne doit pas compter double (Saisir puis Lancer, ordres du Major)
+      b.addEventListener('touchstart', e => { doigt = performance.now(); fire(e); }, { passive: false });
       b.addEventListener('touchend', () => b.classList.remove('down'));
-      b.addEventListener('mousedown', fire);
+      b.addEventListener('mousedown', e => { if (performance.now() - doigt > 700) fire(e); });
       b.addEventListener('mouseup', () => b.classList.remove('down'));
       box.appendChild(b);
     }
@@ -676,6 +691,11 @@ const UI = (() => {
         if (a === 'mobility') { ready = p.rollCd <= 0; txt = ready ? '' : Math.ceil(p.rollCd); }
         if (a === 'secondary') { ready = p.ecranCd <= 0; txt = ready ? '' : Math.ceil(p.ecranCd); }
         if (a === 'special') { ready = p.fumCd <= 0; txt = ready ? '' : Math.ceil(p.fumCd); }
+      } else if (p.cls === 'medium') {
+        if (a === 'secondary') { const t = p.nTenus > 0; ready = t || p.saisieCd <= 0; txt = t ? p.nTenus : ready ? '' : Math.ceil(p.saisieCd); b.querySelector('.ti').textContent = t ? '🫱' : '✊'; b.querySelector('.tn').textContent = t ? 'Lancer' : 'Saisir'; }
+        if (a === 'mobility') { ready = p.rollCd <= 0; txt = ready ? '' : Math.ceil(p.rollCd); }
+        if (a === 'special') { ready = p.puitsCd <= 0; txt = ready ? '' : Math.ceil(p.puitsCd); }
+        if (a === 'ultimate') { ready = p.apesCd <= 0; txt = ready ? '' : Math.ceil(p.apesCd); }
       } else {
         if (a === 'secondary') { ready = p.grenades > 0; txt = p.grenades; }
         if (a === 'mobility') { ready = p.rollCd <= 0; txt = ready ? '' : Math.ceil(p.rollCd); }

@@ -360,8 +360,10 @@ button { font-family: inherit; color: inherit; }
 /* ---------- le Major ---------- */
 .portrait.major { background: radial-gradient(circle at 40% 35%, #8a2c3a, #2a0f15); box-shadow: 0 0 0 2px #ffd75a55, 0 0 18px #ffd75a44; }
 .portrait.major::before { content: '⭐'; }
-@media (min-width: 900px) { .classes { grid-template-columns: repeat(2, 1fr); } }
-@media (min-width: 1250px) { .classes { grid-template-columns: repeat(4, 1fr); } .menu-wrap { width: min(1320px, 100%); } }
+.portrait.medium { background: radial-gradient(circle at 40% 35%, #5b3f8c, #180e28); box-shadow: 0 0 0 2px #b48cff55, 0 0 18px #b48cff44; }
+.portrait.medium::before { content: '🔮'; }
+@media (min-width: 900px) { .classes { grid-template-columns: repeat(3, 1fr); } }
+@media (min-width: 1250px) { .classes { grid-template-columns: repeat(5, 1fr); } .menu-wrap { width: min(1500px, 100%); } }
 .tree-sous { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 14px; background: rgba(40, 20, 24, 0.75); border-bottom: 1px solid var(--line); z-index: 2; }
 .tree-sous[hidden] { display: none; }
 .tree-sous button { border: 1px solid var(--line); background: rgba(255, 255, 255, 0.05); border-radius: 10px; padding: 6px 12px; font-weight: 700; font-size: 14px; cursor: pointer; color: var(--muted); }

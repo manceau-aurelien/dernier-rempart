@@ -21,6 +21,7 @@ function makePlayer(id, cls, levels, x, y, local, ai) {
     p.weapon = bestWeapon(p);
   }
   if (cls === 'major') { p.ammo.pistol = Infinity; Major.debut(p); }
+  if (cls === 'medium') { p.ammo.pistol = Infinity; Medium.debut(p); }
   return p;
 }
 
@@ -35,7 +36,7 @@ function newRun(cfg) {
     t: 0, wave: sw - 1, phase: 'break', breakT: 4, waveT: 0, normalTotal: 0, spawned: 0, killedWave: 0, spawnT: 0,
     bossesPending: 0, bossT: 0, startWave: sw, cleared: sw - 1, carry: 0, left: 0,
     players: [], zombies: [], zmap: new Map(), bullets: [], eproj: [], particles: [], decals: [], orbs: [], crates: [], fx: [], texts: [],
-    turrets: [], grenades: [], bombs: [], fumees: [],
+    turrets: [], grenades: [], bombs: [], fumees: [], puits: [], apes: [],
     kills: 0, nextId: 1, crateT: 9, over: false, overT: 0, banner: null, hintT: 10,
     cam: { x: c.x, y: c.y, shake: 0 },
     level: 1, xp: 0, dmgMult: 1, levelFlash: 0, combo: 0, comboT: 0, comboBest: 0, furyT: 0,
@@ -318,6 +319,7 @@ function aimTarget(p) {
   if (p.aimTgt && !p.aimTgt.dead && R.t - p.aimTgtT < 0.12) return p.aimTgt;
   const maxR = 520, c = [];
   near(p.x, p.y, maxR, z => {
+    if (z.air === 1 || z.air === 2) return;   // tenu ou lancé par le Médium : plus une cible
     const d = dist2(z.x, z.y, p.x, p.y);
     if (d < maxR * maxR) { z._d = d; c.push(z); }
   });
@@ -381,6 +383,11 @@ function readLocalInput(p) {
       p.angle = Math.atan2(spot.y - p.y, spot.x - p.x);
     }
   }
+  // Médium en visée automatique : saisir, lancer et creuser le puits au meilleur endroit.
+  if (p.cls === 'medium' && !manualAim && !menuOpen) for (const k of ['secondary', 'special']) if (pressed[k]) {
+    const spot = Medium.viser(p, k);
+    if (spot) p.nadeAim = { x: spot.x, y: spot.y, t: R.t };
+  }
   for (const k of ACTIONS) if (pressed[k]) { if (!menuOpen) inp.pressed[k] = true; pressed[k] = false; }
 }
 
@@ -402,7 +409,7 @@ function tryDash(p) {
   } else {
     if (!st.roll || p.rollCd > 0) return false;
     p.rollCd = st.roll.cd;
-    dur = 0.26; dist = st.roll.dist; roll = true;
+    dur = st.roll.dur || 0.26; dist = st.roll.dist; roll = true;   // (dur : la lévitation du Médium dure plus longtemps)
   }
   let dx = inp.mx, dy = inp.my;
   if (!dx && !dy) { dx = Math.cos(p.angle); dy = Math.sin(p.angle); }
@@ -458,7 +465,7 @@ function updatePlayer(p, dt) {
   if (p.down) {
     // un coéquipier debout à proximité relève le joueur à terre
     const helper = R.players.find(q => q !== p && !q.down && !q.gone && dist2(q.x, q.y, p.x, p.y) < 80 * 80);
-    const vitesse = (helper ? 1 : 0) + Major.releve(p);   // un soigneur du Major relève aussi, seul ou avec le coéquipier
+    const vitesse = (helper ? 1 : 0) + Major.releve(p) + Medium.releve(p);   // un soigneur du Major relève aussi, seul ou avec le coéquipier
     p.reviveT = vitesse ? p.reviveT + dt * vitesse : Math.max(0, p.reviveT - dt * 0.5);
     if (p.reviveT >= 3) {
       p.down = false; p.reviveT = 0; p.hp = p.maxHp * 0.45; p.invuln = 2.5;
@@ -482,6 +489,7 @@ function updatePlayer(p, dt) {
   if (st.regen && p.hp < p.maxHp) p.hp = Math.min(p.maxHp, p.hp + st.regen * dt);
   if (p.cls === 'samurai') updateSamurai(p, st, dt, inp);
   else if (p.cls === 'major') Major.updateHeros(p, st, dt, inp);
+  else if (p.cls === 'medium') Medium.updateHeros(p, st, dt, inp);
   else updateSoldier(p, st, dt, inp);
   inp.pressed = {};
 }
@@ -742,6 +750,7 @@ const NADE_RANGE = 420;
 function grenadeSpot(p, radius) {
   const c = [], minD = 70;
   near(p.x, p.y, NADE_RANGE + radius * 0.5, z => {
+    if (z.air === 1) return;
     const d = dist2(z.x, z.y, p.x, p.y);
     if (d < NADE_RANGE * NADE_RANGE && d > minD * minD) c.push(z);
   });
@@ -826,7 +835,7 @@ function killZombie(z, p) {
   }
   if (p && p.st.energyOnKill) p.energy = Math.min(p.st.energyMax, p.energy + p.st.energyOnKill);
   bloodBurst(z, true);
-  if (z.d.explode) fx('bomb', z.x, z.y, 0.55, z.d.explode.r, z.d.explode.dmg * waveDmgScale(R.wave));
+  if (z.d.explode && !z.desamorce) fx('bomb', z.x, z.y, 0.55, z.d.explode.r, z.d.explode.dmg * waveDmgScale(R.wave));
   if (z.d.boss) {
     fx('shake', 14); fx('banner', BOSSES[z.variant].titre, '+' + Math.round(souls) + ' âmes', 2.5);
     // la Mère libère sa dernière couvée en mourant
@@ -846,6 +855,7 @@ function hurtPlayer(p, dmg, srcX, srcY) {
   dmg *= st.dmgTaken;
   if (p.ultT > 0 && st.ult) dmg *= st.ult.dmgTakenMult || 0.4;
   if (R.allies.length) dmg *= Major.couvert(p);          // à couvert d'un gardien
+  dmg *= Medium.bouclier(p);                              // derrière les zombies que le Médium tient en l'air
   if (p.ecran > 0) {                                      // écran de protection du Major
     const pris = Math.min(p.ecran, dmg);
     p.ecran -= pris; dmg -= pris;
@@ -934,6 +944,8 @@ function updateZombies(dt) {
   }
   Cartes.barbeles();
   if (R.fumees.length) Major.ralentir();
+  if (R.puits.length) Medium.attirer(dt);
+  Medium.enLAir(dt);
   const p0 = ps[0], p1 = ps[1];
   const dist = World.dist, nextT = World.nextT;
   const decay = Math.exp(-5 * dt);
@@ -951,6 +963,7 @@ function updateZombies(dt) {
       if (z.hp <= 0) { killZombie(z, z.burnBy); continue; }
       if (z.burn <= 0) z.burnDps = 0;
     }
+    if (z.air) continue;   // en l'air : c'est medium.js qui le déplace
     if (!p0) continue;
     // cible : le joueur debout le plus proche
     let p = p0, dx = p0.x - z.x, dy = p0.y - z.y, d2 = dx * dx + dy * dy;
@@ -1095,7 +1108,7 @@ function updateZombies(dt) {
   // séparation entre zombies : c'est elle qui fait enfler la horde dans les couloirs
   for (let i = 0; i < zs.length; i++) {
     const z = zs[i];
-    if (z.dead) continue;
+    if (z.dead || z.air) continue;
     const rr = z.r + 24;
     const x0 = clamp(((z.x - rr) / CELL) | 0, 0, GN - 1), x1 = clamp(((z.x + rr) / CELL) | 0, 0, GN - 1);
     const y0 = clamp(((z.y - rr) / CELL) | 0, 0, GNY - 1), y1 = clamp(((z.y + rr) / CELL) | 0, 0, GNY - 1);
@@ -1103,7 +1116,7 @@ function updateZombies(dt) {
       const c = grid[cy * GN + cx];
       for (let j = 0; j < c.length; j++) {
         const o = c[j];
-        if (o.id <= z.id || o.dead) continue;
+        if (o.id <= z.id || o.dead || o.air) continue;
         const dx = o.x - z.x, dy = o.y - z.y;
         const m = z.r + o.r;
         const d2 = dx * dx + dy * dy;
@@ -1129,6 +1142,7 @@ function updateZombies(dt) {
   for (let i = 0; i < zs.length; i++) {
     const z = zs[i];
     if (z.dead) { anyDead = true; continue; }
+    if (z.air) continue;
     if (R.turrets.length) repousserBulles(z);
     World.collide(z, z.r);
     if (R.walls.length) Cartes.collideBarriers(z, z.r, false);
@@ -1166,7 +1180,7 @@ function updateHeat() {
     const fd = World.dist[ty * GW + tx];
     // 18/12/2026 : avec les brèches, un zombie loin des héros continue de marcher (on peut les distancer) ;
     // seul celui qui n'a plus de chemin (muré) est replacé, et toujours sur une brèche, jamais au hasard
-    if (fd === 65535 && moved < 24 && !z.d.boss && alivePlayers().length) {
+    if (fd === 65535 && moved < 24 && !z.d.boss && !z.air && alivePlayers().length) {
       const s = brecheJoignable();
       if (s) { z.x = s.x + rand(-30, 30); z.y = s.y + rand(-30, 30); z.kbx = z.kby = 0; World.collide(z, z.r); moved++; }
     }
@@ -1176,6 +1190,7 @@ function updateHeat() {
 
 /* ---------------- Projectiles ---------------- */
 function updateBullets(dt) {
+  Medium.debris(dt);   // débris du Médium, chez l'hôte comme chez l'invité
   const bs = R.bullets;
   for (const b of bs) {
     b.px = b.x; b.py = b.y;
@@ -1437,7 +1452,7 @@ function takeRelic(p) {
 
 function afterShift() {
   // ville : une passerelle a cédé sous eux, ils tombent dans la rue et s'y font mal
-  for (const z of R.zombies) if (World.chute(z)) { z.hp -= z.maxHp * 0.3; z.stun = Math.max(z.stun, 1.2); if (z.hp <= 0) killZombie(z, null); }
+  for (const z of R.zombies) if (!z.air && World.chute(z)) { z.hp -= z.maxHp * 0.3; z.stun = Math.max(z.stun, 1.2); if (z.hp <= 0) killZombie(z, null); }
   for (const a of R.allies) World.chute(a);
   for (const z of R.zombies) World.collide(z, z.r);
   for (const p of R.players) World.collide(p, p.r);

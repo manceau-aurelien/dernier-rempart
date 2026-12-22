@@ -375,6 +375,9 @@ function computeStats(cls, levels) {
   } else if (cls === 'major') {
     common();
     computeMajor(s, L);   // arbre-major.js
+  } else if (cls === 'medium') {
+    common();
+    computeMedium(s, L);   // arbre-medium.js
   } else {
     common();
     s.maxHp = 120 + (L('body_hp') >= 15 ? 400 : 18 * L('body_hp'));

@@ -164,6 +164,7 @@ function render() {
 
   // stases, Gonflés sur le point d'exploser, coups de Colosse
   for (const q of R.players) if (q.cls === 'samurai' && q.stasisT > 0 && !q.gone) drawStasis(q);
+  if (R.puits.length) Medium.dessinerPuits(vis);
   for (const b of R.bombs) {
     const k = 1 - b.t / b.max;
     ctx.fillStyle = 'rgba(160,200,40,' + (0.1 + 0.2 * k) + ')';
@@ -224,7 +225,7 @@ function render() {
   // zombies
   for (let i = 0; i < zs.length; i++) {
     const z = zs[i];
-    if (z.dead || !vis(z.x, z.y, z.r * 2.5)) continue;
+    if (z.dead || z.air || z.h || !vis(z.x, z.y, z.r * 2.5)) continue;   // (en l'air : Medium.dessinerAir, par-dessus)
     const set = Sprites.zombies[z.type][z.variant];
     const img = z.flash > 0 ? set.white : set.normal;
     const t = spriteTourne(img, z.angle + Math.sin(z.wob) * 0.09);
@@ -265,10 +266,12 @@ function render() {
   Cartes.dessinerSoldats(vis);
   if (R.fumees.length) Major.dessinerFumees(vis);
 
+  Medium.dessinerAir(vis);
   // joueurs (ceux à terre d'abord)
   for (const q of R.players) if (!q.gone && q.down) drawDowned(q);
   for (const q of R.players) if (!q.gone && !q.down && !q.local) drawPlayer(q);
   if (!p.down && p.local) drawPlayer(p);
+  Medium.dessinerDebris(vis);
 
   // balles
   for (const b of R.bullets) {
@@ -540,7 +543,8 @@ function drawStasis(p) {
 
 function drawFx(f) {
   const k = f.t / f.dur;
-  if (f.kind === 'push') {
+  if (f.kind === 'apes') Medium.dessinerApes(f);
+  else if (f.kind === 'push') {
     const r = f.range * (0.3 + 0.7 * k);
     const col = f.color || '170,220,255';
     ctx.save(); ctx.translate(f.x, f.y);
@@ -567,7 +571,7 @@ function drawFx(f) {
   }
 }
 
-const NOM_HUD = { samurai: '⚔️ Rōnin', soldier: '🎖️ Soldat', major: '⭐ Major' };
+const NOM_HUD = { samurai: '⚔️ Rōnin', soldier: '🎖️ Soldat', major: '⭐ Major', medium: '🔮 Médium' };
 
 function drawDowned(p) {
   ctx.save();
@@ -575,9 +579,9 @@ function drawDowned(p) {
   ctx.fillStyle = 'rgba(90,0,0,0.5)'; ctx.beginPath(); ctx.ellipse(0, 0, 26, 20, 0, 0, TAU); ctx.fill();
   ctx.rotate(1.2);
   ctx.globalAlpha = 0.75;
-  ctx.fillStyle = p.cls === 'samurai' ? '#1f2c48' : p.cls === 'major' ? '#5a2630' : '#4a5a34';
+  ctx.fillStyle = p.cls === 'samurai' ? '#1f2c48' : p.cls === 'major' ? '#5a2630' : p.cls === 'medium' ? '#4a3270' : '#4a5a34';
   ctx.beginPath(); ctx.ellipse(0, 0, 17, 9, 0, 0, TAU); ctx.fill();
-  ctx.fillStyle = p.cls === 'samurai' ? '#9b7f45' : p.cls === 'major' ? '#7a1f2c' : '#3c4a2a';
+  ctx.fillStyle = p.cls === 'samurai' ? '#9b7f45' : p.cls === 'major' ? '#7a1f2c' : p.cls === 'medium' ? '#33214f' : '#3c4a2a';
   ctx.beginPath(); ctx.arc(14, 0, 8, 0, TAU); ctx.fill();
   ctx.globalAlpha = 1;
   ctx.rotate(-1.2);
@@ -697,7 +701,8 @@ function drawPlayer(p) {
     ctx.strokeStyle = 'rgba(92,74,38,0.5)'; ctx.lineWidth = 1;
     for (let i = 0; i < 8; i++) { const a = i * TAU / 8; ctx.beginPath(); ctx.moveTo(1, 0); ctx.lineTo(1 + Math.cos(a) * 12, Math.sin(a) * 12); ctx.stroke(); }
     ctx.fillStyle = '#5c4a26'; ctx.beginPath(); ctx.arc(1, 0, 2, 0, TAU); ctx.fill();
-  } else {
+  } else if (p.cls === 'medium') Medium.dessinerHeros(p);
+  else {
     const maj = p.cls === 'major';
     if (p.ecran > 0) {   // écran de protection du Major
       ctx.fillStyle = 'rgba(255,214,120,0.12)'; ctx.strokeStyle = 'rgba(255,224,150,' + (0.6 + 0.25 * Math.sin(R.t * 8)) + ')'; ctx.lineWidth = 2.5;
@@ -847,6 +852,11 @@ function drawHud() {
     y += 19 * s;
   } else if (p.cls === 'major') {
     if (p.ecran > 0) { bar(x0, y, bw * 0.85, 9 * s, p.ecran / (st.ecran.pv * levelHp(R.level)), '#ffd75a', 'rgba(0,0,0,0.55)'); y += 14 * s; }
+  } else if (p.cls === 'medium') {
+    const E = st.emprise, tient = p.nTenus > 0;
+    bar(x0, y, bw * 0.85, 13 * s, tient ? p.tenueT / E.tenue : 1 - p.saisieCd / E.cd, tient ? '#b07cff' : p.saisieCd > 0 ? '#5d4a80' : '#8a5fd0', 'rgba(0,0,0,0.55)',
+      tient ? 'Tient ' + fmt(p.poidsTenu) + ' / ' + E.poids + ' · ' + fmt(p.tenueT) + ' s' : p.saisieCd > 0 ? 'Emprise dans ' + fmt(p.saisieCd) + ' s' : 'Emprise prête · poids ' + E.poids, p.energyFlash > 0);
+    y += 19 * s;
   } else if (st.grenades) {
     ctx.font = 'bold ' + Math.round(14 * s) + 'px system-ui'; ctx.textAlign = 'left'; ctx.fillStyle = '#e8e0c8';
     ctx.fillText('🧨 ' + p.grenades + ' / ' + st.grenades.max, x0, y + 12 * s);
@@ -977,6 +987,10 @@ function drawHud() {
         '1-4 : invoquer (' + TROUPES.filter((D, i) => st.troupe[i].ok).map(D => D.nom.toLowerCase()).join(', ') + ') : ils se battent seuls et vous protègent',
         'R : à l\'assaut, la troupe va chercher la horde ; R encore : elle se replie près de vous, les gardiens font le mur',
         [st.roll && 'Espace : repli', st.ecran && 'Clic droit / E : écran', st.fumigene && 'F : fumigène'].filter(Boolean).join(' · ')]
+      : p.cls === 'medium'
+      ? ['ZQSD / WASD : se déplacer · Tab : ' + (World.carte === 'ville' ? 'carte du niveau' : 'carte du labyrinthe'), 'Souris : viser · Clic gauche : débris, ils partent et reviennent',
+        'Clic droit / E : soulever les zombies visés · encore une fois : les lancer vers la souris', 'Lancez-les contre un mur ou dans la foule : la horde est votre arme',
+        [st.roll && 'Espace : lévitation', st.puits && 'F : puits de gravité', st.apes && 'R : apesanteur'].filter(Boolean).join(' · ')]
       : ['ZQSD / WASD : se déplacer · Tab : ' + (World.carte === 'ville' ? 'carte du niveau' : 'carte du labyrinthe'), 'Souris : viser · Clic gauche : tirer · 1-6 / molette : arme', 'Les caisses de munitions sont dispersées ' + (World.carte === 'ville' ? 'dans la ville' : 'dans le labyrinthe'),
         (st.grenades ? 'Clic droit / E : grenade' : '') + (st.roll ? ' · Espace : roulade' : '') + (st.adren ? ' · F : adrénaline' : '') + (st.turret ? ' · R : tourelle' : '')];
     lines.push('Le rouge sur la carte, c\'est la horde. Les losanges violets sont des reliques.');
@@ -1020,6 +1034,12 @@ function slotList() {
     if (st.fumigene) list.push({ key: 'F', icon: '🌫️', frac: p.fumCd / st.fumigene.cd, ready: p.fumCd <= 0 });
     // une seule touche pour les deux ordres : l'icône montre celui qui est en cours
     list.push({ key: 'R', icon: p.ordre === 'assaut' ? '⚔️' : '🛡️', ready: true, active: p.ordre === 'assaut' ? 1 : 0 });
+  } else if (p.cls === 'medium') {
+    const E = st.emprise, tient = p.nTenus > 0;
+    list.push({ key: 'E', icon: tient ? '🫱' : '✊', count: tient ? p.nTenus : undefined, frac: p.saisieCd / E.cd, ready: tient || p.saisieCd <= 0, active: tient ? p.tenueT / E.tenue : 0 });
+    if (st.roll) list.push({ key: 'Esp.', icon: '🪶', frac: p.rollCd / st.roll.cd, ready: p.rollCd <= 0 });
+    if (st.puits) list.push({ key: 'F', icon: '🌀', frac: p.puitsCd / st.puits.cd, ready: p.puitsCd <= 0 });
+    if (st.apes) list.push({ key: 'R', icon: '🌌', frac: p.apesCd / st.apes.cd, ready: p.apesCd <= 0 });
   } else {
     if (st.grenades) list.push({ key: 'E', icon: '🧨', count: p.grenades, ready: p.grenades > 0, frac: p.nadeCd / 0.35 });
     if (st.roll) list.push({ key: 'Esp.', icon: '🤸', frac: p.rollCd / st.roll.cd, ready: p.rollCd <= 0 });

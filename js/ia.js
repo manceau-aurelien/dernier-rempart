@@ -1,5 +1,5 @@
 'use strict';
-/* LE DERNIER REMPART — IA des héros (Rōnin et Soldat).
+/* LE DERNIER REMPART — IA des héros (Rōnin, Soldat, Major, Médium).
    Reprise du pilote automatique de Horde, généralisée : elle remplit p.input pour n'importe quel héros,
    reste près de son coéquipier et va le relever quand il est à terre.
    Réfléchit toutes les ~0,12 s ; entre deux réflexions elle garde son objectif et vise à chaque image.
@@ -17,7 +17,7 @@ const IA = (() => {
     zd.fill(255);
     let h = 0, t = 0;
     for (const z of R.zombies) {
-      if (z.dead) continue;
+      if (z.dead || z.air) continue;   // (en l'air grâce au Médium : inoffensif)
       const i = tileOf(z.x, z.y);
       if (!World.solid[i] && zd[i]) { zd[i] = 0; q[t++] = i; }
     }
@@ -63,13 +63,13 @@ const IA = (() => {
   function mateOf(p) { return R.players.find(o => o !== p && !o.gone) || null; }
 
   function think(p) {
-    const st = p.st, sam = p.cls === 'samurai', major = p.cls === 'major', skill = p.skill == null ? 1 : p.skill;
+    const st = p.st, sam = p.cls === 'samurai', major = p.cls === 'major', medium = p.cls === 'medium', skill = p.skill == null ? 1 : p.skill;
     const mate = mateOf(p);
     const { s, n } = fields(p);
     nivH = World.nivDe(p.y);
     let close = 0, mid = 0;
     for (const z of R.zombies) {
-      if (z.dead) continue;
+      if (z.dead || z.air) continue;
       const dx = Math.abs(z.x - p.x), dy = Math.abs(z.y - p.y);
       if (dx > 240 || dy > 240) continue;
       const d = Math.hypot(dx, dy);
@@ -81,13 +81,15 @@ const IA = (() => {
     let goal = null, mode = 'libre';
 
     // 1. relever le coéquipier à terre, sauf si c'est du suicide
-    if (mate && mate.down && !(close >= 10 && hpf < 0.35)) {
+    // (un Médium qui relève à distance n'a pas besoin d'aller jusqu'à lui : il se bat de là où il est)
+    const deLoin = medium && st.main >= 3 && mate && dist2(mate.x, mate.y, p.x, p.y) < 380 * 380;
+    if (mate && mate.down && !deLoin && !(close >= 10 && hpf < 0.35)) {
       const mi = tileOf(mate.x, mate.y);
       const d = Math.hypot(mate.x - p.x, mate.y - p.y);
       // combien de zombies sur le coéquipier à terre ?
       let surMate = 0;
       near(mate.x, mate.y, 120, z => { if (dist2(z.x, z.y, mate.x, mate.y) < 120 * 120) surMate++; });
-      if (!sam && !major && surMate >= 4 && d > 110 && d < 420) {
+      if (!sam && !major && surMate >= 4 && d > 110 && d < 420 && (!medium || World.los(p.x, p.y, mate.x, mate.y))) {
         // le Soldat dégage d'abord la zone à distance (grenade sur le paquet, puis tir) avant d'approcher
         goal = { x: p.x, y: p.y }; mode = 'couvre';
         if (p.st.grenades && p.grenades > 0 && p.nadeCd <= 0) { p.nadeAim = { x: mate.x, y: mate.y, t: R.t }; p.input.pressed.secondary = true; }
@@ -132,7 +134,7 @@ const IA = (() => {
       const far = mate && !mate.down && Math.hypot(mate.x - p.x, mate.y - p.y) > 380;
       if (far) want.push(mate);
       if (R.relic) want.push(R.relic);
-      if (!sam && !major) for (const c of R.crates) if (Math.hypot(c.x - p.x, c.y - p.y) < 900) want.push(c);
+      if (p.cls === 'soldier') for (const c of R.crates) if (Math.hypot(c.x - p.x, c.y - p.y) < 900) want.push(c);
       let bo = null, bod = 500;
       for (const o of R.orbs) { const d = Math.hypot(o.x - p.x, o.y - p.y); if (d < bod) { bod = d; bo = o; } }
       if (bo && (zd[s] > 6 || sam)) want.push(bo);
@@ -165,6 +167,23 @@ const IA = (() => {
       if (st.ecran && p.ecranCd <= 0 && close >= 2 && hpf < 0.8) use('secondary');
       if (st.fumigene && p.fumCd <= 0 && (close >= 4 || (mode === 'relève' && mid >= 4))) use('special');
       if (st.roll && p.rollCd <= 0 && close >= 4 && mode === 'fuite') use('mobility');
+      return;
+    }
+    if (medium) {
+      // coéquipier à terre et encerclé : le puits, posé derrière lui, décolle la horde pendant que la Main secourable le tire
+      const dm = mate && mate.down ? Math.hypot(mate.x - p.x, mate.y - p.y) : 1e9;
+      if (st.puits && p.puitsCd <= 0 && dm < 420 && World.los(p.x, p.y, mate.x, mate.y)) {
+        const k = 1 + st.puits.r * 0.7 / (dm || 1);
+        p.nadeAim = { x: p.x + (mate.x - p.x) * k, y: p.y + (mate.y - p.y) * k, t: R.t };
+        inp.pressed.special = true;
+        return;
+      }
+      const vise = k => { const s = Medium.viser(p, k); if (s) p.nadeAim = { x: s.x, y: s.y, t: R.t }; return !!s; };
+      if (st.puits && p.puitsCd <= 0 && (mid >= 10 || (close >= 3 && mid >= 6)) && !p.nTenus && vise('special')) use('special');
+      else if (p.nTenus) { if (p.tenueT < st.emprise.tenue - 0.3 && (vise('secondary') || p.tenueT < 0.6)) use('secondary'); }   // lance sur le plus gros paquet
+      else if (p.saisieCd <= 0 && (mid >= 3 || close) && vise('secondary')) use('secondary');
+      if (st.apes && p.apesCd <= 0 && (close >= 6 || (close >= 3 && (hpf < 0.5 || mode === 'relève')))) use('ultimate');
+      if (st.roll && p.rollCd <= 0 && mode === 'fuite' && (close >= 3 || (close >= 1 && hpf < 0.5))) use('mobility');
       return;
     }
     if (mode === 'relève' && close < 3) return;

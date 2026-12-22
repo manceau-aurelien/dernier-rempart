@@ -30,6 +30,7 @@ function packPlayer(p) {
   for (const f of PF) a.push(r1(p[f]));
   if (p.cls === 'soldier') for (const k of WEAPON_ORDER) a.push(p.ammo[k] === Infinity ? -1 : p.ammo[k]);
   if (p.cls === 'major') { a.push(r1(p.ecran), r1(p.ecranT), r1(p.ecranCd), r1(p.fumCd), p.ordre === 'assaut' ? 1 : 0); for (const c of p.tr) a.push(c.n, r1(c.t)); }
+  if (p.cls === 'medium') a.push(...Medium.emballer(p));
   return a;
 }
 // le héros tenu par une place en ligne (trois héros possibles, deux par partie)
@@ -50,6 +51,7 @@ function packRempart() {
   return {
     w: R.walls.map(w => [w.id, w.rang, w.tiles, f(w.hp / w.maxHp), f(w.vie / w.maxVie), w.coup > 0 ? 1 : 0]),
     al: R.allies.map(a => [Math.round(a.x), Math.round(a.y), Math.round(a.angle * 100) / 100, a.rang, f(a.hp / a.maxHp), f(a.vie / a.maxVie), a.muzzle > 0 ? 1 : 0, a.hurtT > 0 ? 1 : 0, a.tr || 0, a.own || 0, a.coupT > 0 ? 1 : 0, a.id]),
+    av: Medium.enAir(),
     fm: R.fumees.map(z => [Math.round(z.x), Math.round(z.y), z.r, r1(z.t), z.max]),
     zo: R.zones.map(z => [Math.round(z.x), Math.round(z.y), Math.round(z.r), r1(z.t), r1(z.max)]),
     sk: R.strikes.map(s => [s.rang, Math.round(s.x), Math.round(s.y), r1(s.t), r1(s.max)]),
@@ -187,6 +189,9 @@ function previewAttack(p, dt) {
     const whirl = st.whirlEvery && count % st.whirlEvery === 0;
     FX.swing(p.id, p.angle, whirl ? TAU : st.swordArc, !!whirl, whirl ? 0.24 : 0.16);
     p.previewT = st.swordCd; kind = 'swing';
+  } else if (p.cls === 'medium') {
+    if (!Medium.apercu(p)) return;
+    p.previewT = st.deb.cyc / st.deb.nb; kind = 'deb';
   } else {
     const k = p.weapon, w = st.weapons[k];
     if (!w.infinite && p.ammo[k] <= 0) return;
@@ -313,6 +318,9 @@ function applySnapshot(m) {
       p.ecran = b[0]; p.ecranT = b[1]; p.ecranCd = b[2]; p.fumCd = b[3]; p.ordre = b[4] ? 'assaut' : 'prudent';
       p.tr.forEach((c, j) => { c.n = b[5 + j * 2]; c.t = b[6 + j * 2]; });
     }
+    if (p.cls === 'medium') Medium.deballer(p, a.slice(8 + PF.length));
+    // un Médium peut tirer à lui un héros à terre : sa position vient alors de l'hôte
+    if (p.local && p.down) { p.x = a[0]; p.y = a[1]; }
   });
 
   // zombies : interpolation entre deux instantanés ; un zombie qui disparaît à portée est mort
@@ -357,6 +365,7 @@ function applySnapshot(m) {
     if (ax < BURST_W && ay < BURST_H) { bloodBurst(z, true); if (z.d.boss) shake(14); }
   }
   R.zombies = list;
+  Medium.recevoirAir(m.rp && m.rp.av);
   R.turrets = m.tu.map(a => ({ x: a[0], y: a[1], angle: a[2], t: a[3], max: a[4], muzzle: a[5] ? 0.05 : 0, sh: a[6] || 0, shMax: 100, shR: a[7] || 0, shCoup: a[8] ? 0.12 : 0 }));
   R.breches = (m.br || []).map(a => ({ x: a[0], y: a[1] }));
   R.crates = m.cr.map(a => ({ x: a[0], y: a[1], big: !!a[2], t: a[3], r: 16 }));
@@ -416,7 +425,7 @@ function stepGuest(dt) {
     Net.sendLatest(msg);
     // Les pouvoirs ponctuels ne doivent pas disparaître avec un paquet de position.
     const act = { ...msg, t: 'a', a: ++actionN, pr };
-    if (p.nadeAim && pr.includes('secondary')) act.ng = [Math.round(p.nadeAim.x), Math.round(p.nadeAim.y)];
+    if (p.nadeAim && (pr.includes('secondary') || (p.cls === 'medium' && pr.includes('special')))) act.ng = [Math.round(p.nadeAim.x), Math.round(p.nadeAim.y)];
     if (pr.length && Net.send(act)) { inp.pressed = {}; p.nadeAim = null; }
     p.sentAttack = inp.attack;
   }
