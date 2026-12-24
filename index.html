@@ -75,6 +75,8 @@
           <p class="meta"><span class="best"></span> · <span class="spent"></span></p>
         </button>
       </div>
+      <div id="classe-choisie"></div>
+      <div class="reglages">
       <div class="start-row">
         <label for="equipe" id="equipe-lbl">Avec :</label>
         <select id="equipe"></select>
@@ -90,21 +92,22 @@
         <label for="start-wave">Départ :</label>
         <select id="start-wave"></select>
       </div>
+      </div>
       <div class="menu-btns">
         <button id="btn-play" class="btn primary big" title="L'IA joue l'autre héros">▶ Jouer (l'IA joue l'autre héros)</button>
-        <button id="btn-coop" class="btn big coop-btn">👥 En ligne à trois</button>
+        <button id="btn-coop" class="btn big coop-btn">👥 En ligne<span class="grand"> à trois</span></button>
         <button id="btn-tree" class="btn big">🌳 Compétences</button>
         <button id="btn-options" class="btn">⚙ Options</button>
       </div>
       <p id="totals" class="totals"></p>
-      <p class="controls-help">Clavier : ZQSD / WASD ou flèches · souris pour viser et frapper · Tab : carte · Échap : pause<br>Tactile : moitié gauche pour bouger, attaque automatique, glisser à droite pour viser, toucher la mini-carte pour l'agrandir</p>
+      <p class="controls-help"><span class="souris">Clavier : ZQSD / WASD ou flèches · souris pour viser et frapper · Tab : carte · Échap : pause<br></span>Tactile : moitié gauche pour bouger, attaque automatique, glisser à droite pour viser, toucher la mini-carte pour l'agrandir</p>
     </div>
   </section>
 
   <!-- Arbre de compétences -->
   <section id="scr-tree" class="screen">
     <div class="tree-top">
-      <button id="btn-tree-back" class="btn small">← Retour</button>
+      <button id="btn-tree-back" class="btn small">←<span class="retour"> Retour</span></button>
       <div class="tree-tabs">
         <button class="tree-tab" data-cls="samurai">Rōnin</button>
         <button class="tree-tab" data-cls="soldier">Soldat</button>
@@ -113,7 +116,7 @@
         <button class="tree-tab" data-cls="invocateur">Invocateur</button>
       </div>
       <div class="tree-souls">👻 <span id="tree-souls">0</span></div>
-      <button id="btn-tree-reset" class="btn small ghost" title="Rend toutes les âmes investies">↺ Réinitialiser</button>
+      <button id="btn-tree-reset" class="btn small ghost" title="Rend toutes les âmes investies">↺<span class="grand"> Réinitialiser</span></button>
       <button id="btn-tree-play" class="btn small primary">▶ Jouer</button>
     </div>
     <div id="tree-sous" class="tree-sous" hidden></div>
@@ -208,12 +211,12 @@
   <section id="scr-options" class="screen overlay">
     <div class="panel">
       <h2>Options</h2>
-      <label class="opt"><input type="checkbox" id="opt-sound"> Son <small>(touche M)</small></label>
+      <label class="opt"><input type="checkbox" id="opt-sound"> Son <small class="souris">(touche M)</small></label>
       <label class="opt">Volume <input type="range" id="opt-volume" min="0" max="100"></label>
       <label class="opt"><input type="checkbox" id="opt-dmg"> Afficher les dégâts</label>
       <label class="opt"><input type="checkbox" id="opt-shake"> Tremblements de l'écran</label>
-      <label class="opt"><input type="checkbox" id="opt-autoaim"> Visée automatique (souris)</label>
-      <label class="opt"><input type="checkbox" id="opt-autoatk"> Attaque automatique (souris)</label>
+      <label class="opt souris"><input type="checkbox" id="opt-autoaim"> Visée automatique (souris)</label>
+      <label class="opt souris"><input type="checkbox" id="opt-autoatk"> Attaque automatique (souris)</label>
       <button id="btn-opt-back" class="btn primary">OK</button>
       <button id="btn-wipe" class="btn ghost danger">Effacer la progression</button>
     </div>

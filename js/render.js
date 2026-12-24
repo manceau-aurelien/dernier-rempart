@@ -17,6 +17,8 @@ function resize() {
   canvas.style.width = VW + 'px';
   canvas.style.height = VH + 'px';
   zoom = clamp(Math.sqrt(VW * VH) / 800, 0.6, 1.2);
+  lireBords();
+  hooks.onResize && hooks.onResize();
 }
 
 /* Murs : 16 variantes selon les côtés ouverts (bit 1 = nord, 2 = est, 4 = sud, 8 = ouest), 2 textures. */
@@ -835,28 +837,55 @@ function drawMap(mx, my, ms, big) {
   }
 }
 
+// découpe des phrases en lignes qui tiennent dans une largeur (aides à l'écran du téléphone)
+function couperLignes(phrases, larg) {
+  const out = [];
+  for (const ph of phrases) {
+    if (!ph) continue;
+    let l = '';
+    for (const mot of ph.split(' ')) {
+      const essai = l ? l + ' ' + mot : mot;
+      if (l && ctx.measureText(essai).width > larg) { out.push(l); l = mot; } else l = essai;
+    }
+    if (l) out.push(l);
+  }
+  return out;
+}
+// cadre d'aide du téléphone : entre x0 et x1, sans passer sous les boutons ni la mini-carte ; bas = limite à ne pas dépasser
+function drawAideTactile(phrases, x0, x1, y, bas) {
+  const wd = Math.min(560, x1 - x0), cx = (x0 + x1) / 2, lh = 17;
+  ctx.font = '600 13px system-ui, sans-serif'; ctx.textAlign = 'center';
+  const ls = couperLignes(phrases, wd - 20), bh = ls.length * lh + 14;
+  y = Math.min(y, bas - bh);
+  ctx.fillStyle = 'rgba(0,0,0,0.6)'; rr(cx - wd / 2, y, wd, bh, 10); ctx.fill();
+  ctx.fillStyle = '#e8dcc4';
+  ls.forEach((l, i) => ctx.fillText(l, cx, y + 20 + i * lh));
+}
+
 function drawHud() {
   if (R.role === 'inv') return drawHudInv();
   const p = me(), st = p.st;
   const small = compactHud();
   const s = small ? 0.85 : 1;
   ctx.save();
-  const bw = Math.min(260, VW * 0.38) * s;
   // téléphone en portrait : le titre de la vague passe tout en haut, la colonne de gauche descend d'un cran
   const etroit = VW < 600;
-  const x0 = 14, y0 = etroit ? 48 : 14;
+  const x0 = 14 + bords.g, y0 = (etroit ? 48 : 14) + bords.h;
+  // petit écran : textes de 11 px au moins, et barres qui s'arrêtent avant le titre de la vague ou la mini-carte
+  const px = n => Math.max(small ? 11 : 0, Math.round(n * s)), hb = n => small ? Math.max(15, n * s) : n;
+  const bw = small ? Math.min(221, (etroit ? minimapRect().x - 12 : VW / 2 - 108) - x0) : Math.min(260, VW * 0.38);
   bar(x0, y0, bw, 18 * s, p.hp / p.maxHp, p.hp < p.maxHp * 0.3 ? '#ff3d3d' : '#d93b3b', 'rgba(0,0,0,0.55)', Math.ceil(p.hp) + ' / ' + Math.round(p.maxHp));
   let y = y0 + 24 * s;
   if (p.cls === 'samurai') {
-    bar(x0, y, bw * 0.85, 13 * s, p.energy / st.energyMax, '#3aa0ff', 'rgba(0,0,0,0.55)', 'Ki ' + Math.floor(p.energy), p.energyFlash > 0);
-    y += 19 * s;
+    bar(x0, y, bw * 0.85, hb(13), p.energy / st.energyMax, '#3aa0ff', 'rgba(0,0,0,0.55)', 'Ki ' + Math.floor(p.energy), p.energyFlash > 0);
+    y += small ? 19 : 19 * s;
   } else if (p.cls === 'major') {
     if (p.ecran > 0) { bar(x0, y, bw * 0.85, 9 * s, p.ecran / (st.ecran.pv * levelHp(R.level)), '#ffd75a', 'rgba(0,0,0,0.55)'); y += 14 * s; }
   } else if (p.cls === 'medium') {
     const E = st.emprise, tient = p.nTenus > 0;
-    bar(x0, y, bw * 0.85, 13 * s, tient ? p.tenueT / E.tenue : 1 - p.saisieCd / E.cd, tient ? '#b07cff' : p.saisieCd > 0 ? '#5d4a80' : '#8a5fd0', 'rgba(0,0,0,0.55)',
+    bar(x0, y, bw * 0.85, hb(13), tient ? p.tenueT / E.tenue : 1 - p.saisieCd / E.cd, tient ? '#b07cff' : p.saisieCd > 0 ? '#5d4a80' : '#8a5fd0', 'rgba(0,0,0,0.55)',
       tient ? 'Tient ' + fmt(p.poidsTenu) + ' / ' + E.poids + ' · ' + fmt(p.tenueT) + ' s' : p.saisieCd > 0 ? 'Emprise dans ' + fmt(p.saisieCd) + ' s' : 'Emprise prête · poids ' + E.poids, p.energyFlash > 0);
-    y += 19 * s;
+    y += small ? 19 : 19 * s;
   } else if (st.grenades) {
     ctx.font = 'bold ' + Math.round(14 * s) + 'px system-ui'; ctx.textAlign = 'left'; ctx.fillStyle = '#e8e0c8';
     ctx.fillText('🧨 ' + p.grenades + ' / ' + st.grenades.max, x0, y + 12 * s);
@@ -864,24 +893,31 @@ function drawHud() {
   }
   // niveau de la partie
   const need = xpNeed(R.level);
-  bar(x0, y, bw * 0.85, 9 * s, R.xp / need, '#e0b040', 'rgba(0,0,0,0.55)');
-  ctx.font = 'bold ' + Math.round(12 * s) + 'px system-ui'; ctx.textAlign = 'left'; ctx.fillStyle = '#ffd75a';
-  ctx.fillText('Niv. ' + R.level + '  ·  dégâts +' + Math.round((R.dmgMult - 1) * 100) + ' %', x0 + bw * 0.85 + 8, y + 9 * s);
-  y += 16 * s;
+  if (small) {   // petit écran : le niveau s'écrit dans la barre (à côté, il passait sous le titre de la vague)
+    bar(x0, y, bw * 0.85, 15, R.xp / need, '#a87f22', 'rgba(0,0,0,0.55)', 'Niv. ' + R.level + ' · dégâts +' + Math.round((R.dmgMult - 1) * 100) + ' %');
+    y += 20;
+  } else {
+    bar(x0, y, bw * 0.85, 9 * s, R.xp / need, '#e0b040', 'rgba(0,0,0,0.55)');
+    ctx.font = 'bold ' + Math.round(12 * s) + 'px system-ui'; ctx.textAlign = 'left'; ctx.fillStyle = '#ffd75a';
+    ctx.fillText('Niv. ' + R.level + '  ·  dégâts +' + Math.round((R.dmgMult - 1) * 100) + ' %', x0 + bw * 0.85 + 8, y + 9 * s);
+    y += 16 * s;
+  }
   // coéquipier
   for (const q of R.players) {
     if (q.local || q.gone) continue;
-    ctx.font = 'bold ' + Math.round(11 * s) + 'px system-ui'; ctx.textAlign = 'left';
+    ctx.font = 'bold ' + px(11) + 'px system-ui'; ctx.textAlign = 'left';
     ctx.fillStyle = q.down ? '#ff7070' : '#9dffb6';
-    ctx.fillText(NOM_HUD[q.cls] + (q.down ? ' — À TERRE' : ''), x0, y + 11 * s);
-    bar(x0 + 78 * s, y + 2, bw * 0.5, 10 * s, q.down ? q.reviveT / 3 : q.hp / q.maxHp, q.down ? '#7dff8a' : '#3fae5a', 'rgba(0,0,0,0.55)');
-    y += 17 * s;
+    ctx.fillText(NOM_HUD[q.cls] + (q.down && !small ? ' — À TERRE' : ''), x0, y + 11 * s);
+    if (small) bar(x0 + 74, y - 1, bw * 0.85 - 74, 15, q.down ? q.reviveT / 3 : q.hp / q.maxHp, q.down ? '#3f9a50' : '#3fae5a', 'rgba(0,0,0,0.55)', q.down ? (q.reviveT > 0 ? 'relève' : 'à terre') : '');
+    else bar(x0 + 78 * s, y + 2, bw * 0.5, 10 * s, q.down ? q.reviveT / 3 : q.hp / q.maxHp, q.down ? '#7dff8a' : '#3fae5a', 'rgba(0,0,0,0.55)');
+    y += small ? 18 : 17 * s;
   }
   // l'Invocateur joué par l'IA
   if (R.inv && (R.invAI || R.places)) {
     const I = R.inv, n = R.mode === 'guest' ? (I.nMain || 0) : I.main.length;
-    ctx.font = 'bold ' + Math.round(11 * s) + 'px system-ui'; ctx.textAlign = 'left'; ctx.fillStyle = '#e8c890';
-    ctx.fillText('🃏 Invocateur' + (R.invAI ? ' (IA)' : '') + ' · ' + n + ' carte' + (n > 1 ? 's' : '') + ' · ' + (I.charges > 0 ? 'invocation prête' : 'invocation dans ' + Math.ceil(I.invocT) + ' s'), x0, y + 11 * s);
+    ctx.font = 'bold ' + px(11) + 'px system-ui'; ctx.textAlign = 'left'; ctx.fillStyle = '#e8c890';
+    ctx.fillText(small ? '🃏 Invocateur · ' + n + ' carte' + (n > 1 ? 's' : '') + ' · ' + (I.charges > 0 ? 'prêt' : Math.ceil(I.invocT) + ' s')
+      : '🃏 Invocateur' + (R.invAI ? ' (IA)' : '') + ' · ' + n + ' carte' + (n > 1 ? 's' : '') + ' · ' + (I.charges > 0 ? 'invocation prête' : 'invocation dans ' + Math.ceil(I.invocT) + ' s'), x0, y + 11 * s);
     y += 17 * s;
   }
   if (R.furyT > 0) {
@@ -891,7 +927,7 @@ function drawHud() {
 
   // vague
   ctx.textAlign = 'center';
-  const ty = etroit ? 21 : 33 * s, sy = etroit ? 37 : 52 * s;
+  const ty = (etroit ? 21 : 33 * s) + bords.h, sy = (etroit ? 37 : 52 * s) + bords.h;
   ctx.font = '900 ' + Math.round((etroit ? 18 : 22) * s) + 'px system-ui, sans-serif';
   ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillText('VAGUE ' + Math.max(1, R.wave), VW / 2 + 1, ty + 1);
   ctx.fillStyle = '#f2e6d0'; ctx.fillText('VAGUE ' + Math.max(1, R.wave), VW / 2, ty);
@@ -906,12 +942,12 @@ function drawHud() {
   ctx.textAlign = 'right';
   ctx.font = 'bold ' + Math.round(17 * s) + 'px system-ui, sans-serif';
   ctx.fillStyle = '#bfe6ff';
-  const right = VW - (touchMode ? 60 : 14);
-  ctx.fillText('👻 ' + Math.floor(hooks.getSouls ? hooks.getSouls() : p.souls), right, 30 * s);
+  const right = VW - (touchMode ? 60 : 14) - bords.d;
+  ctx.fillText('👻 ' + Math.floor(hooks.getSouls ? hooks.getSouls() : p.souls), right, 30 * s + bords.h);
   if (VW >= 560) {
     ctx.font = '600 ' + Math.round(13 * s) + 'px system-ui, sans-serif';
     ctx.fillStyle = '#c9bfa8';
-    ctx.fillText('+' + Math.floor(p.souls) + ' cette partie · ' + R.kills + ' tués', right, 48 * s);
+    ctx.fillText('+' + Math.floor(p.souls) + (small ? ' · ' : ' cette partie · ') + R.kills + ' tués', right, 48 * s + bords.h);
   }
 
   // mini-carte / grande carte
@@ -931,7 +967,8 @@ function drawHud() {
       ctx.fillStyle = net.silentMs > 1500 || net.rtt > 180 || pertes >= 8 ? '#ffb56a' : '#a5d5b0';
       const label = net.silentMs > 1500 ? 'Connexion instable' : net.rtt === null ? 'Réseau…'
         : 'Ping ' + net.rtt + ' ms' + (net.route ? ' · ' + net.route : '') + (pertes >= 2 ? ' · ' + pertes + ' % perdus' : '');
-      ctx.fillText(label, m.x + m.s, m.y + m.s + 16);   // sous la carte : au-dessus, il chevauchait le compteur d'âmes
+      // sous la carte : au-dessus, il chevauchait le compteur d'âmes ; au doigt, à côté : dessous, ce sont les boutons
+      if (touchMode) ctx.fillText(label, m.x - 10, m.y + m.s - 2); else ctx.fillText(label, m.x + m.s, m.y + m.s + 16);
     }
     if (!touchMode && R.t < 30) { ctx.font = '600 11px system-ui'; ctx.textAlign = 'center'; ctx.fillStyle = 'rgba(220,210,190,0.8)'; ctx.fillText('Tab : grande carte', m.x + m.s / 2, m.y + m.s + (R.coop && Net.connected ? 32 : 16)); }
   }
@@ -939,19 +976,21 @@ function drawHud() {
   // enchaînement
   if (R.combo >= 5) {
     const mult = 1 + Math.min(1, R.combo / 300);
-    const cy2 = m.y + m.s + 50;
+    // au doigt : à côté de la mini-carte (écran bas) ou des boutons (écran haut), jamais dessous
+    const cy2 = !touchMode ? m.y + m.s + 50 : VH < 500 ? m.y + 34 : m.y + m.s + 34;
+    const cxd = !touchMode ? VW - 14 : VH < 500 ? m.x - 12 : bordBoutons() - 10;
     ctx.textAlign = 'right';
     ctx.globalAlpha = clamp(R.comboT / 1.2, 0.25, 1);
     ctx.font = '900 ' + Math.round((26 + Math.min(16, R.combo / 25)) * s) + 'px system-ui, sans-serif';
-    ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillText('×' + R.combo, VW - 13, cy2 + 1);
-    ctx.fillStyle = R.combo >= 200 ? '#ff5a2a' : R.combo >= 50 ? '#ff9a3a' : '#ffd86a'; ctx.fillText('×' + R.combo, VW - 14, cy2);
+    ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillText('×' + R.combo, cxd + 1, cy2 + 1);
+    ctx.fillStyle = R.combo >= 200 ? '#ff5a2a' : R.combo >= 50 ? '#ff9a3a' : '#ffd86a'; ctx.fillText('×' + R.combo, cxd, cy2);
     ctx.font = '600 ' + Math.round(12 * s) + 'px system-ui'; ctx.fillStyle = '#e8dcc4';
-    ctx.fillText('âmes ×' + mult.toFixed(2).replace('.', ','), VW - 14, cy2 + 16 * s);
+    ctx.fillText('âmes ×' + mult.toFixed(2).replace('.', ','), cxd, cy2 + 16 * s);
     ctx.globalAlpha = 1;
   }
 
   if (!touchMode) drawSlots(s);
-  else if (p.cls === 'soldier') drawWeapons(VW / 2, VH - 40 * s - 12, s * 0.9);
+  else if (p.cls === 'soldier') drawArmesTactile();
 
   if (R.banner) {
     const b = R.banner;
@@ -977,8 +1016,8 @@ function drawHud() {
   if (R.hintT > 0 && !bigMap) {
     ctx.globalAlpha = Math.min(1, R.hintT);
     const lines = touchMode
-      ? ['Pouce gauche : se déplacer · pouce droit : viser et ' + (p.cls === 'samurai' ? 'frapper' : 'tirer'),
-        'Sans le pouce droit, votre héros vise et attaque tout seul', 'Boutons à droite : pouvoirs' + (p.cls === 'soldier' ? ' · 🔄 : changer d\'arme' : '') + ' · touchez la carte pour l\'agrandir']
+      ? ['Pouce gauche : bouger · pouce droit : viser', 'Sans viser, votre héros attaque tout seul',
+        p.cls === 'soldier' ? 'Touchez une arme en bas pour la prendre' : '', 'Touchez la carte pour l\'agrandir']
       : p.cls === 'samurai'
       ? ['ZQSD / WASD : se déplacer · Tab : ' + (World.carte === 'ville' ? 'carte du niveau' : 'carte du labyrinthe'), 'Souris : viser · Clic gauche : sabre (coûte du Ki)', 'Clic droit ou E : Poussée' + (st.dash ? ' · Espace : Pas du vent' : ''),
         (st.stasis ? 'F : Stase temporelle' : '') + (st.ult ? ' · R : Tempête de lames' : '')]
@@ -993,15 +1032,20 @@ function drawHud() {
         [st.roll && 'Espace : lévitation', st.puits && 'F : puits de gravité', st.apes && 'R : apesanteur'].filter(Boolean).join(' · ')]
       : ['ZQSD / WASD : se déplacer · Tab : ' + (World.carte === 'ville' ? 'carte du niveau' : 'carte du labyrinthe'), 'Souris : viser · Clic gauche : tirer · 1-6 / molette : arme', 'Les caisses de munitions sont dispersées ' + (World.carte === 'ville' ? 'dans la ville' : 'dans le labyrinthe'),
         (st.grenades ? 'Clic droit / E : grenade' : '') + (st.roll ? ' · Espace : roulade' : '') + (st.adren ? ' · F : adrénaline' : '') + (st.turret ? ' · R : tourelle' : '')];
-    lines.push('Le rouge sur la carte, c\'est la horde. Les losanges violets sont des reliques.');
-    if (World.carte === 'ville') lines.push('Escaliers (▲ ▼) : on change de niveau. La horde vous suit partout, mais pas en même temps.');
-    if (touchMode && VH > VW) lines.unshift('📱 Tournez le téléphone : en paysage, on voit plus loin');
-    ctx.font = '600 ' + (small ? 12 : 14) + 'px system-ui, sans-serif'; ctx.textAlign = 'center';
-    const ls = lines.filter(l => l.trim()), lh = small ? 17 : 20, bh = ls.length * lh + 16, by = small ? VH * 0.56 : VH * 0.62;
-    const wd = Math.min(560, VW - 20);
-    ctx.fillStyle = 'rgba(0,0,0,0.55)'; rr(VW / 2 - wd / 2, by, wd, bh, 10); ctx.fill();
-    ctx.fillStyle = '#e8dcc4';
-    ls.forEach((l, i) => ctx.fillText(l, VW / 2, by + 24 + i * lh, wd - 16));
+    lines.push(touchMode ? 'Carte : rouge = horde · violet = relique' : 'Le rouge sur la carte, c\'est la horde. Les losanges violets sont des reliques.');
+    if (World.carte === 'ville') lines.push(touchMode ? 'Escaliers ▲ ▼ : on change de niveau' : 'Escaliers (▲ ▼) : on change de niveau. La horde vous suit partout, mais pas en même temps.');
+    if (touchMode && VH > VW) lines.unshift('📱 Tournez le téléphone : on voit plus loin');
+    if (touchMode) {
+      const c = casesArmes();
+      drawAideTactile(lines, bords.g + 10, bordBoutons() - 10, VH * 0.57, c.length ? c[0].y - 6 : VH - bords.b - 8);
+    } else {
+      ctx.font = '600 ' + (small ? 12 : 14) + 'px system-ui, sans-serif'; ctx.textAlign = 'center';
+      const ls = lines.filter(l => l.trim()), lh = small ? 17 : 20, bh = ls.length * lh + 16, by = small ? VH * 0.56 : VH * 0.62;
+      const wd = Math.min(560, VW - 20);
+      ctx.fillStyle = 'rgba(0,0,0,0.55)'; rr(VW / 2 - wd / 2, by, wd, bh, 10); ctx.fill();
+      ctx.fillStyle = '#e8dcc4';
+      ls.forEach((l, i) => ctx.fillText(l, VW / 2, by + 24 + i * lh, wd - 16));
+    }
     ctx.globalAlpha = 1;
   }
 
@@ -1102,6 +1146,28 @@ function drawWeapons(cx, y, s) {
   }
 }
 
+// Au doigt : les cases de casesArmes() (engine.js), à toucher pour prendre l'arme.
+const NOM_COURT = { minigun: 'Mitrail.' };
+function drawArmesTactile() {
+  const p = me(), st = p.st;
+  for (const c of casesArmes()) {
+    const ammo = p.ammo[c.k], sel = p.weapon === c.k, cx = c.x + c.l / 2;
+    rr(c.x, c.y, c.l, c.h, 8);
+    ctx.fillStyle = sel ? 'rgba(200,140,40,0.6)' : 'rgba(0,0,0,0.6)'; ctx.fill();
+    ctx.strokeStyle = sel ? '#ffcf70' : 'rgba(255,255,255,0.3)'; ctx.lineWidth = sel ? 2 : 1; ctx.stroke();
+    ctx.globalAlpha = ammo > 0 ? 1 : 0.45;
+    ctx.textAlign = 'center'; ctx.font = '600 11px system-ui, sans-serif'; ctx.fillStyle = '#fff';
+    ctx.fillText(NOM_COURT[c.k] || WEAPON_NAMES[c.k], cx, c.y + 14, c.l - 6);
+    ctx.font = 'bold 14px system-ui, sans-serif'; ctx.fillStyle = ammo > 0 ? '#ffd86a' : '#ff6a6a';
+    ctx.fillText(ammo === Infinity ? '∞' : ammo, cx, c.y + 30);
+    if (ammo !== Infinity) {
+      ctx.fillStyle = 'rgba(255,255,255,0.15)'; ctx.fillRect(c.x + 6, c.y + c.h - 4, c.l - 12, 2);
+      ctx.fillStyle = '#ffd86a'; ctx.fillRect(c.x + 6, c.y + c.h - 4, (c.l - 12) * ammo / st.weapons[c.k].cap, 2);
+    }
+    ctx.globalAlpha = 1;
+  }
+}
+
 // les invocations du Major : touche, recharge, nombre prêt et nombre sur le terrain
 function drawTroupe(cx, y, s) {
   const p = me(), st = p.st, ww = 82 * s, wh = 44 * s, gap = 6;
@@ -1137,38 +1203,44 @@ function drawSlots(s) {
 }
 
 /* ---------------- Interface de l'Invocateur (les cartes sont en HTML, voir invui.js) ---------------- */
+const hautMain = () => document.getElementById('inv-ui').getBoundingClientRect().top || VH - 150;   // haut de la main de cartes et de ses boutons
 function drawHudInv() {
   const I = R.inv, small = compactHud(), s = small ? 0.85 : 1;
   ctx.save();
-  const x0 = 14, bw = Math.min(240, VW * 0.34) * s, etroit = VW < 600;
-  let y = etroit ? 46 : 14;
+  const x0 = 14 + bords.g, etroit = VW < 600, m = minimapRect();
+  const col = small ? 74 : 96, px = n => Math.max(small ? 11 : 0, Math.round(n * s));
+  const bw = small ? Math.min(204, (etroit ? m.x - 12 : VW / 2 - 108) - x0 - col) : Math.min(240, VW * 0.34, VW / 2 - 130 - x0 - col);
+  let y = (etroit ? 46 : 14) + bords.h;
   // les deux héros à protéger
   for (const q of R.players) {
     if (q.gone) continue;
     ctx.font = 'bold ' + Math.round(13 * s) + 'px system-ui'; ctx.textAlign = 'left';
     ctx.fillStyle = q.down ? '#ff7070' : '#f0e6d2';
-    ctx.fillText(NOM_HUD[q.cls] + (q.down ? ' — À TERRE' : ''), x0, y + 13 * s);
-    bar(x0 + 96 * s, y + 1, bw, 15 * s, q.down ? q.reviveT / 3 : q.hp / q.maxHp, q.down ? '#7dff8a' : q.hp < q.maxHp * 0.3 ? '#ff3d3d' : '#d93b3b', 'rgba(0,0,0,0.55)',
-      q.down ? 'relève ' + Math.round(q.reviveT / 3 * 100) + ' %' : Math.ceil(q.hp) + ' / ' + Math.round(q.maxHp));
-    y += 22 * s;
+    ctx.fillText(NOM_HUD[q.cls] + (q.down && !small ? ' — À TERRE' : ''), x0, y + 13 * s);
+    bar(x0 + col, y + (small ? 0 : 1), bw, small ? 15 : 15 * s, q.down ? q.reviveT / 3 : q.hp / q.maxHp, q.down ? '#7dff8a' : q.hp < q.maxHp * 0.3 ? '#ff3d3d' : '#d93b3b', 'rgba(0,0,0,0.55)',
+      q.down ? (small && !(q.reviveT > 0) ? 'à terre' : 'relève ' + Math.round(q.reviveT / 3 * 100) + ' %') : Math.ceil(q.hp) + ' / ' + Math.round(q.maxHp));
+    y += small ? 20 : 22 * s;
   }
   // invocation et pioche
   const pret = I.charges > 0;
-  const plus = I.chargesMax > 1 ? ' (' + I.charges + '/' + I.chargesMax + ')' + (I.charges < I.chargesMax ? ' · +1 dans ' + Math.ceil(I.invocT) + ' s' : '') : '';
-  bar(x0, y + 4, bw + 96 * s, 16 * s, pret ? 1 : 1 - I.invocT / I.invocTous, pret ? '#5ad86a' : '#8a7a50', 'rgba(0,0,0,0.55)',
+  const plus = I.chargesMax > 1 ? ' (' + I.charges + '/' + I.chargesMax + ')' + (I.charges < I.chargesMax && !small ? ' · +1 dans ' + Math.ceil(I.invocT) + ' s' : '') : '';
+  bar(x0, y + (small ? 2 : 4), bw + col, small ? 16 : 16 * s, pret ? 1 : 1 - I.invocT / I.invocTous, pret ? '#5ad86a' : '#8a7a50', 'rgba(0,0,0,0.55)',
     pret ? '✨ Invocation prête' + plus : 'Invocation dans ' + Math.ceil(I.invocT) + ' s');
-  y += 26 * s;
-  ctx.font = '600 ' + Math.round(12 * s) + 'px system-ui'; ctx.textAlign = 'left'; ctx.fillStyle = '#c9bfa8';
-  ctx.fillText(I.main.length >= I.mainMax ? '🃏 Main pleine : fusionnez ou défaussez' : '🃏 Prochaine carte dans ' + Math.ceil(I.piocheT) + ' s', x0, y + 10 * s);
+  y += small ? 23 : 26 * s;
+  ctx.font = '600 ' + px(12) + 'px system-ui'; ctx.textAlign = 'left'; ctx.fillStyle = '#c9bfa8';
+  ctx.fillText(I.main.length >= I.mainMax ? (small ? '🃏 Main pleine : fusionnez, jetez' : '🃏 Main pleine : fusionnez ou défaussez') : '🃏 Prochaine carte dans ' + Math.ceil(I.piocheT) + ' s', x0, y + 10 * s);
   y += 18 * s;
   const need = xpNeed(R.level);
-  bar(x0, y, bw * 0.85, 8 * s, R.xp / need, '#e0b040', 'rgba(0,0,0,0.55)');
-  ctx.font = 'bold ' + Math.round(11 * s) + 'px system-ui'; ctx.fillStyle = '#ffd75a';
-  ctx.fillText('Niv. ' + R.level + ' · dégâts +' + Math.round((R.dmgMult - 1) * 100) + ' %', x0 + bw * 0.85 + 8, y + 8 * s);
+  if (small) bar(x0, y, bw + col, 15, R.xp / need, '#a87f22', 'rgba(0,0,0,0.55)', 'Niv. ' + R.level + ' · dégâts +' + Math.round((R.dmgMult - 1) * 100) + ' %');
+  else {
+    bar(x0, y, bw * 0.85, 8 * s, R.xp / need, '#e0b040', 'rgba(0,0,0,0.55)');
+    ctx.font = 'bold ' + Math.round(11 * s) + 'px system-ui'; ctx.fillStyle = '#ffd75a';
+    ctx.fillText('Niv. ' + R.level + ' · dégâts +' + Math.round((R.dmgMult - 1) * 100) + ' %', x0 + bw * 0.85 + 8, y + 8 * s);
+  }
 
   // vague
   ctx.textAlign = 'center';
-  const ty = etroit ? 21 : 33 * s, sy = etroit ? 37 : 52 * s;
+  const ty = (etroit ? 21 : 33 * s) + bords.h, sy = (etroit ? 37 : 52 * s) + bords.h;
   ctx.font = '900 ' + Math.round((etroit ? 18 : 22) * s) + 'px system-ui, sans-serif';
   ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillText('VAGUE ' + Math.max(1, R.wave) + ' / ' + MAX_WAVES, VW / 2 + 1, ty + 1);
   ctx.fillStyle = '#f2e6d0'; ctx.fillText('VAGUE ' + Math.max(1, R.wave) + ' / ' + MAX_WAVES, VW / 2, ty);
@@ -1178,16 +1250,15 @@ function drawHudInv() {
 
   // âmes
   ctx.textAlign = 'right'; ctx.font = 'bold ' + Math.round(17 * s) + 'px system-ui, sans-serif'; ctx.fillStyle = '#bfe6ff';
-  ctx.fillText('👻 ' + Math.floor(hooks.getSouls ? hooks.getSouls() : 0), VW - (touchMode ? 60 : 14), 30 * s);
+  ctx.fillText('👻 ' + Math.floor(hooks.getSouls ? hooks.getSouls() : 0), VW - (touchMode ? 60 : 14) - bords.d, 30 * s + bords.h);
 
   // cartes
-  const m = minimapRect();
   if (bigMap) {
     const ms = Math.min(VW, VH) * 0.82;
     ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(0, 0, VW, VH);
     drawMap((VW - ms) / 2, (VH - ms) / 2, ms, true);
     ctx.font = '600 13px system-ui'; ctx.textAlign = 'center'; ctx.fillStyle = '#c9bfa8';
-    ctx.fillText('Cliquez sur la carte pour y aller · Tab : fermer', VW / 2, (VH + ms) / 2 + 20);
+    ctx.fillText(touchMode ? 'Touchez la carte pour y aller, à côté pour fermer' : 'Cliquez sur la carte pour y aller · Tab : fermer', VW / 2, (VH + ms) / 2 + 20);
   } else drawMap(m.x, m.y, m.s, false);
 
   if (R.banner) {
@@ -1203,7 +1274,7 @@ function drawHudInv() {
     ctx.globalAlpha = Math.min(1, InvUI.msg.t * 2); ctx.textAlign = 'center';
     ctx.font = 'bold 16px system-ui'; ctx.fillStyle = 'rgba(0,0,0,0.65)';
     const w = ctx.measureText(InvUI.msg.txt).width + 24;
-    const my = small ? VH - 150 : VH - 196;   // juste au-dessus de la main de cartes
+    const my = touchMode ? hautMain() - 38 : small ? VH - 150 : VH - 196;   // juste au-dessus de la main de cartes
     rr(VW / 2 - w / 2, my, w, 30, 8); ctx.fill();
     ctx.fillStyle = '#ffcf8a'; ctx.fillText(InvUI.msg.txt, VW / 2, my + 20);
     ctx.globalAlpha = 1;
@@ -1211,20 +1282,25 @@ function drawHudInv() {
   if (R.hintT > 0 && !bigMap) {
     ctx.globalAlpha = Math.min(1, R.hintT);
     const lines = touchMode
-      ? ['Glisser le doigt : se déplacer · pincer : zoom · 🎯 : retour aux héros · touchez la mini-carte pour y aller',
-        'Glissez une carte sur le terrain pour l\'invoquer (ou touchez-la, puis touchez le terrain)',
-        'Sur une carte identique : elle évolue · sur la poubelle : jetée',
-        'Les murs s\'ajustent au couloir. Si les deux héros tombent, tout s\'arrête.']
+      ? ['Glisser : bouger la vue · pincer : zoom · 🎯 : retour aux héros',
+        'Glissez une carte sur le terrain pour l\'invoquer',
+        'Sur une carte identique : elle évolue · sur 🗑️ : jetée',
+        'Bouchez les couloirs : si les deux héros tombent, c\'est fini']
       : ['Flèches / ZQSD ou souris au bord de l\'écran : se déplacer · Molette : zoom · Espace : retour aux héros',
         'Faites glisser une carte sur le terrain pour l\'invoquer (une invocation toutes les ' + Math.round(I.invocTous) + ' s)',
         'Glissez une carte sur une carte identique pour la faire évoluer · sur la poubelle pour la jeter',
         'Les murs s\'ajustent au couloir : bouchez le passage de la horde. Si les deux héros tombent, tout s\'arrête.'];
-    if (touchMode && VH > VW) lines.unshift('📱 Tournez le téléphone : en paysage, on voit plus loin');
-    ctx.font = '600 ' + (small ? 12 : 14) + 'px system-ui, sans-serif'; ctx.textAlign = 'center';
-    const lh = small ? 17 : 20, bh = lines.length * lh + 16, by = small ? VH * 0.3 : VH * 0.34, wd = Math.min(780, VW - 20);
-    ctx.fillStyle = 'rgba(0,0,0,0.6)'; rr(VW / 2 - wd / 2, by, wd, bh, 10); ctx.fill();
-    ctx.fillStyle = '#e8dcc4';
-    lines.forEach((l, i) => ctx.fillText(l, VW / 2, by + 24 + i * lh, wd - 16));
+    if (touchMode && VH > VW) lines.unshift('📱 Tournez le téléphone : on voit plus loin');
+    if (touchMode) {   // portrait : sous la mini-carte ; paysage : à sa gauche, au-dessus des cartes
+      const haut = VH >= 500;
+      drawAideTactile(lines, bords.g + 10, haut ? VW - bords.d - 10 : m.x - 10, haut ? m.y + m.s + 14 : 116 + bords.h, hautMain() - 8);
+    } else {
+      ctx.font = '600 ' + (small ? 12 : 14) + 'px system-ui, sans-serif'; ctx.textAlign = 'center';
+      const lh = small ? 17 : 20, bh = lines.length * lh + 16, by = small ? VH * 0.3 : VH * 0.34, wd = Math.min(780, VW - 20);
+      ctx.fillStyle = 'rgba(0,0,0,0.6)'; rr(VW / 2 - wd / 2, by, wd, bh, 10); ctx.fill();
+      ctx.fillStyle = '#e8dcc4';
+      lines.forEach((l, i) => ctx.fillText(l, VW / 2, by + 24 + i * lh, wd - 16));
+    }
     ctx.globalAlpha = 1;
   }
   ctx.restore();

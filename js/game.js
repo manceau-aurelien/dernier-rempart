@@ -560,7 +560,8 @@ function initGame(cv) {
   ctx = canvas.getContext('2d');
   Sprites.build();
   bindInput();
-  window.addEventListener('resize', resize);
+  // après une rotation, l'iPhone ne donne les bords de l'encoche qu'un instant plus tard : on les relit
+  window.addEventListener('resize', () => { resize(); setTimeout(() => { if (lireBords()) resize(); }, 350); });
   resize();
   startBackgroundTicker();
   requestAnimationFrame(frame);

@@ -180,7 +180,10 @@ const UI = (() => {
       card.querySelector('.best').textContent = d.best[cls] ? 'Record : vague ' + d.best[cls] : 'Jamais joué';
       card.querySelector('.spent').textContent = TREES[cls] ? nf(spentSouls(cls)) + ' âmes investies' : 'Arbre à venir (étape 4)';
     }
-    $('#btn-play').textContent = d.cls === 'invocateur' ? "▶ Jouer (l'IA joue les deux héros)" : "▶ Jouer (l'IA joue l'autre héros)";
+    $('#btn-play').innerHTML = '▶ Jouer<span class="grand"> (l\'IA joue ' + (d.cls === 'invocateur' ? 'les deux héros' : "l'autre héros") + ')</span>';
+    // téléphone : les cartes de classe sont réduites à une icône et un nom, le texte de celle qu'on a choisie s'affiche dessous
+    const choisie = document.querySelector('.class-card[data-cls="' + d.cls + '"]');
+    $('#classe-choisie').innerHTML = ['tag', 'desc', 'meta'].map(c => '<p class="' + c + '">' + choisie.querySelector('.' + c).innerHTML + '</p>').join('');
     // départ
     const sel = $('#start-wave');
     sel.innerHTML = '';
@@ -630,6 +633,7 @@ const UI = (() => {
   function buildTouchButtons() {
     const box = $('#touch-btns');
     box.innerHTML = '';
+    boutonsLarg = 0;
     const R = Game.R;
     if (!R || R.role === 'inv') return;   // l'Invocateur n'a pas de pouvoirs de héros : ses cartes suffisent
     const me = R.players[R.me], st = me.st;
@@ -657,7 +661,6 @@ const UI = (() => {
       if (st.turret) defs.push({ a: 'ultimate', icon: '🗼', name: 'Tourelle' });
       defs.push({ a: 'swap', icon: '🔄', name: 'Arme' });
     }
-    box.classList.toggle('nombreux', defs.length > 6);
     for (const d of defs) {
       const b = el('button', 'tbtn', '<span class="ti">' + d.icon + '</span><span class="tn">' + d.name + '</span><span class="tc"></span>');
       b.dataset.a = d.a;
@@ -669,6 +672,20 @@ const UI = (() => {
       b.addEventListener('mouseup', () => b.classList.remove('down'));
       box.appendChild(b);
     }
+    placerBoutons();
+  }
+
+  // Autant de colonnes qu'il en faut pour que les boutons restent sous la mini-carte, quel que soit l'écran :
+  // le Major en a huit, qui sortaient par le haut en portrait. Refait à chaque changement de taille (rotation).
+  function placerBoutons() {
+    const box = $('#touch-btns'), n = box.children.length;
+    if (!n) { boutonsLarg = 0; return; }
+    const bas = VH < 500, t = bas ? 58 : 68, e = bas ? 8 : 10, m = minimapRect();   // mêmes tailles que dans style.css
+    const libre = VH - bords.b - (bas ? 14 : 90) - (m.y + m.s) - 10;
+    const rangs = Math.max(1, Math.floor((libre + e) / (t + e)));
+    const cols = Math.max(bas ? 2 : 1, Math.ceil(n / rangs));
+    boutonsLarg = cols * t + (cols - 1) * e;
+    box.style.width = boutonsLarg + 'px';
   }
 
   function updateTouchButtons() {
@@ -796,7 +813,33 @@ const UI = (() => {
     }
     renderDetail();
     if (recenter) centerTree();
+    poserFiche();
     applyView();
+  }
+
+  // Au doigt : la fiche reste dans la zone de l'arbre (elle défile si elle est longue), se ferme par ✕,
+  // et l'arbre se décale quand elle couvre la compétence choisie.
+  function poserFiche() {
+    const box = $('#tree-detail'), vp = $('#tree-view');
+    box.classList.toggle('vide', !selected);
+    if (!Game.touchMode) { box.style.maxHeight = ''; return; }
+    const bas = VH < 500, vh = vp.clientHeight;
+    box.style.maxHeight = Math.max(150, Math.round(bas ? vh - 16 - bords.b : vh * 0.6)) + 'px';
+    if (!selected) return;
+    const dh = box.querySelector('.dh');
+    if (dh) {
+      const x = el('button', 'fermer', '✕');
+      x.setAttribute('aria-label', 'Fermer');
+      x.addEventListener('click', () => { selected = null; renderTree(false); });
+      dh.appendChild(x);
+    }
+    const n = document.querySelector('.node[data-id="' + selected + '"]');
+    if (!n) return;
+    const b = box.getBoundingClientRect(), v = vp.getBoundingClientRect();
+    const nx = v.left + view.x + parseFloat(n.style.left) * view.s, ny = v.top + view.y + parseFloat(n.style.top) * view.s, r = 50 * view.s;
+    if (nx + r < b.left || nx - r > b.right || ny + r < b.top || ny - r > b.bottom) return;
+    if (b.left - v.left > 130) view.x += v.left + (b.left - v.left) / 2 - nx;   // fiche à droite : la compétence passe à gauche
+    else view.y += v.top + Math.max(46, (b.top - v.top) / 2) - ny;             // fiche en bas : elle remonte
   }
 
   function renderDetail() {
@@ -876,7 +919,7 @@ const UI = (() => {
     const w = parseFloat(inner.style.width), h = parseFloat(inner.style.height);
     const vw = vp.clientWidth || window.innerWidth, vh = vp.clientHeight || window.innerHeight;
     // l'arbre en haut, lisible ; le panneau de détail reste en bas
-    view.s = Math.max(0.62, Math.min(1, vw / w, (vh - 170) / h));
+    view.s = Math.max(Game.touchMode ? 0.8 : 0.62, Math.min(1, vw / w, (vh - 170) / h));   // au doigt : assez grand pour lire et toucher
     view.x = w * view.s < vw ? (vw - w * view.s) / 2 : 8;
     view.y = 4;
   }
@@ -984,6 +1027,7 @@ const UI = (() => {
       },
       onEnd: sum => endGame(sum),
       onPause: p => setScreen(p ? 'pause' : 'game'),
+      onResize: () => { placerBoutons(); if (screen === 'tree') renderTree(false); },
       onTouchMode: on => { $('#touch').classList.toggle('show', on && screen === 'game'); document.body.classList.toggle('touch', on); },
       onMute: () => { Save.d.settings.muted = !Save.d.settings.muted; applySettings(); Save.save(); },
     };

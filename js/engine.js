@@ -43,10 +43,45 @@ const KEYMAP = {
 
 // petit écran (téléphone, en portrait comme en paysage) : interface resserrée
 const compactHud = () => VW < 700 || VH < 500;
+// Bords à éviter (encoche, coins arrondis, barre du bas de l'iPhone), en pixels : haut, droite, bas, gauche. Zéro sur ordinateur.
+const bords = { h: 0, d: 0, b: 0, g: 0 };
+function lireBords() {
+  let e = document.getElementById('sonde-bords');
+  if (!e) {
+    e = document.createElement('div'); e.id = 'sonde-bords';
+    e.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none;'
+      + 'padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)';
+    document.body.appendChild(e);
+  }
+  const c = getComputedStyle(e), avant = bords.h + ',' + bords.d + ',' + bords.b + ',' + bords.g;
+  bords.h = parseFloat(c.paddingTop) || 0; bords.d = parseFloat(c.paddingRight) || 0;
+  bords.b = parseFloat(c.paddingBottom) || 0; bords.g = parseFloat(c.paddingLeft) || 0;
+  return avant !== bords.h + ',' + bords.d + ',' + bords.b + ',' + bords.g;
+}
 function minimapRect() {
   const small = compactHud(), s = small ? 0.85 : 1;
   const ms = small ? 104 : 168;
-  return { x: VW - ms - 14, y: 60 * s, s: ms };
+  return { x: VW - ms - 14 - bords.d, y: 60 * s + bords.h, s: ms };
+}
+// Téléphone : largeur prise à droite par les boutons du pouce (réglée par placerBoutons, ui.js), et bord gauche de ces boutons.
+let boutonsLarg = 0;
+const bordBoutons = () => VW - bords.d - (boutonsLarg ? 14 + boutonsLarg : 0);
+
+// Barre d'armes du Soldat au doigt : une case par arme. Écran bas : à gauche des boutons ; écran haut : dessous, sur toute la largeur.
+function casesArmes() {
+  if (!touchMode || !R || R.role === 'inv' || me().cls !== 'soldier') return [];
+  const list = availableWeapons(me()), n = list.length, e = 4, h = 38;
+  const x0 = bords.g + 8, x1 = (VH < 500 ? bordBoutons() : VW - bords.d) - 8;
+  const l = Math.min(compactHud() ? 58 : 72, (x1 - x0 - e * (n - 1)) / n), total = n * l + (n - 1) * e;
+  const x = Math.max(x0, Math.min(VW / 2 - total / 2, x1 - total)), y = VH - bords.b - h - 8;
+  return list.map((k, i) => ({ k, x: x + i * (l + e), y, l, h }));
+}
+// Un toucher bref sur une case prend l'arme ; si le doigt glisse, c'est un pouce comme les autres (joystick).
+const tapsArme = new Map();
+const caseTouchee = (x, y) => casesArmes().find(c => x >= c.x - 2 && x <= c.x + c.l + 2 && y >= c.y - 8);
+function poserPouce(id, x, y) {
+  const k = x < VW * 0.5 ? 'move' : 'aim';
+  if (!sticks[k]) sticks[k] = { id, ox: x, oy: y, x, y };
 }
 
 function bindInput() {
@@ -88,16 +123,19 @@ function bindInput() {
     for (const t of e.changedTouches) {
       const m = minimapRect();
       if (bigMap || (t.clientX > m.x && t.clientY > m.y && t.clientY < m.y + m.s)) { bigMap = !bigMap; continue; }
-      if (t.clientX < VW * 0.5) {
-        if (!sticks.move) sticks.move = { id: t.identifier, ox: t.clientX, oy: t.clientY, x: t.clientX, y: t.clientY };
-      } else if (!sticks.aim) {
-        sticks.aim = { id: t.identifier, ox: t.clientX, oy: t.clientY, x: t.clientX, y: t.clientY };
-      }
+      const arme = caseTouchee(t.clientX, t.clientY);
+      if (arme) { tapsArme.set(t.identifier, { k: arme.k, x: t.clientX, y: t.clientY }); continue; }
+      poserPouce(t.identifier, t.clientX, t.clientY);
     }
     e.preventDefault();
   };
   const tmove = e => {
     for (const t of e.changedTouches) {
+      const a = tapsArme.get(t.identifier);
+      if (a) {
+        if (Math.hypot(t.clientX - a.x, t.clientY - a.y) < 12) continue;
+        tapsArme.delete(t.identifier); poserPouce(t.identifier, a.x, a.y);
+      }
       for (const k of ['move', 'aim']) {
         const s = sticks[k];
         if (s && s.id === t.identifier) {
@@ -111,6 +149,8 @@ function bindInput() {
   };
   const tend = e => {
     for (const t of e.changedTouches) {
+      const a = tapsArme.get(t.identifier);
+      if (a) { tapsArme.delete(t.identifier); if (e.type === 'touchend') pressed['w' + WEAPON_ORDER.indexOf(a.k)] = true; }
       for (const k of ['move', 'aim']) if (sticks[k] && sticks[k].id === t.identifier) sticks[k] = null;
     }
   };
