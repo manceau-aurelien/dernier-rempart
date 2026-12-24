@@ -499,7 +499,7 @@ function drawTurret(t) {
 
 // brèches (18/12/2026) : les seuls endroits d'où sortent les zombies pendant la vague
 function drawBreches() {
-  if (!R.breches || !R.breches.length) return;
+  if (!R.breches || !R.breches.length || sansRenfort()) return;   // refermées après les derniers renforts
   for (const b of R.breches) {
     ctx.save();
     ctx.translate(b.x, b.y);
@@ -808,7 +808,7 @@ function drawMap(mx, my, ms, big) {
     }
   }
   const dot = (x, y, r, col) => { ctx.fillStyle = col; ctx.beginPath(); ctx.arc(mx + x * k, my + y * k, r, 0, TAU); ctx.fill(); };
-  if (R.breches) for (const b of R.breches) {   // brèches : cibles blanches qui battent (le rouge de la horde ne les cache pas)
+  if (R.breches && !sansRenfort()) for (const b of R.breches) {   // brèches : cibles blanches qui battent (le rouge de la horde ne les cache pas)
     const rr = (big ? 11 : 7) + Math.sin(R.t * 5) * 1.5;
     ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.beginPath(); ctx.arc(mx + b.x * k, my + b.y * k, rr + 1, 0, TAU); ctx.fill();
     ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(mx + b.x * k, my + b.y * k, rr, 0, TAU); ctx.stroke();
@@ -835,6 +835,17 @@ function drawMap(mx, my, ms, big) {
     ctx.fillStyle = ctx.strokeStyle; ctx.font = 'bold ' + (big ? 13 : 10) + 'px system-ui'; ctx.textAlign = 'center';
     ctx.fillText(monte ? '▲' : '▼', x, y - (big ? 9 : 7));
   }
+}
+
+// ligne sous le titre de la vague ; à la dernière, on compte les renforts, puis les brèches se referment (waveT à 0)
+const sansRenfort = () => R.wave >= MAX_WAVES && (R.surge || 0) >= RENFORTS_FIN && R.waveT <= 0;
+const vaguePresse = () => R.phase === 'fight' && R.waveT < 10 && !sansRenfort();
+function texteVague() {
+  if (R.phase === 'break') return 'Prochaine vague dans ' + Math.ceil(R.breakT) + ' s';
+  const n = '🧟 ' + R.left + ' · ', t = ' dans ' + Math.max(0, Math.ceil(R.waveT)) + ' s';
+  if (R.wave < MAX_WAVES) return n + 'marée suivante' + t;
+  if (sansRenfort()) return n + 'plus de renforts, nettoyez !';
+  return n + ((R.surge || 0) < RENFORTS_FIN ? 'renfort ' + ((R.surge || 0) + 1) + '/' + RENFORTS_FIN + t : 'brèches fermées' + t);
 }
 
 // découpe des phrases en lignes qui tiennent dans une largeur (aides à l'écran du téléphone)
@@ -932,10 +943,8 @@ function drawHud() {
   ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillText('VAGUE ' + Math.max(1, R.wave), VW / 2 + 1, ty + 1);
   ctx.fillStyle = '#f2e6d0'; ctx.fillText('VAGUE ' + Math.max(1, R.wave), VW / 2, ty);
   ctx.font = '600 ' + Math.round((etroit ? 11 : 13) * s) + 'px system-ui, sans-serif';
-  let sub;
-  if (R.phase === 'break') sub = 'Prochaine vague dans ' + Math.ceil(R.breakT) + ' s';
-  else sub = '🧟 ' + R.left + ' · marée suivante dans ' + Math.max(0, Math.ceil(R.waveT)) + ' s';
-  ctx.fillStyle = R.phase === 'fight' && R.waveT < 10 ? '#ff9a7a' : '#c9bfa8'; ctx.fillText(sub, VW / 2, sy);
+  const sub = texteVague();
+  ctx.fillStyle = vaguePresse() ? '#ff9a7a' : '#c9bfa8'; ctx.fillText(sub, VW / 2, sy);
   if (R.phase === 'fight') bar(VW / 2 - 80 * s, sy + 6 * s, 160 * s, 5 * s, 1 - R.left / Math.max(1, R.normalTotal), '#a83232', 'rgba(0,0,0,0.5)');
 
   // âmes
@@ -1245,8 +1254,8 @@ function drawHudInv() {
   ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillText('VAGUE ' + Math.max(1, R.wave) + ' / ' + MAX_WAVES, VW / 2 + 1, ty + 1);
   ctx.fillStyle = '#f2e6d0'; ctx.fillText('VAGUE ' + Math.max(1, R.wave) + ' / ' + MAX_WAVES, VW / 2, ty);
   ctx.font = '600 ' + Math.round((etroit ? 11 : 13) * s) + 'px system-ui, sans-serif';
-  const sub = R.phase === 'break' ? 'Prochaine vague dans ' + Math.ceil(R.breakT) + ' s' : '🧟 ' + R.left + ' · marée suivante dans ' + Math.max(0, Math.ceil(R.waveT)) + ' s';
-  ctx.fillStyle = R.phase === 'fight' && R.waveT < 10 ? '#ff9a7a' : '#c9bfa8'; ctx.fillText(sub, VW / 2, sy);
+  const sub = texteVague();
+  ctx.fillStyle = vaguePresse() ? '#ff9a7a' : '#c9bfa8'; ctx.fillText(sub, VW / 2, sy);
 
   // âmes
   ctx.textAlign = 'right'; ctx.font = 'bold ' + Math.round(17 * s) + 'px system-ui, sans-serif'; ctx.fillStyle = '#bfe6ff';

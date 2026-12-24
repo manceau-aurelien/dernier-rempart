@@ -38,6 +38,7 @@
       <div class="souls-big">👻 <span id="menu-souls">0</span> <small>âmes</small></div>
       <button id="compte-chip" class="profile-chip compte-chip" hidden title="Mon accès au vaisseau"></button>
       <button id="btn-profile" class="profile-chip" title="Changer de partie">📁 Partie : <b id="menu-profile">Ma partie</b> <span>changer</span></button>
+      <button class="profile-chip quitter-appli">⏻ Quitter</button>
       <div class="classes">
         <button class="class-card" data-cls="samurai">
           <div class="portrait samurai"></div>
@@ -95,7 +96,7 @@
       </div>
       <div class="menu-btns">
         <button id="btn-play" class="btn primary big" title="L'IA joue l'autre héros">▶ Jouer (l'IA joue l'autre héros)</button>
-        <button id="btn-coop" class="btn big coop-btn">👥 En ligne<span class="grand"> à trois</span></button>
+        <button id="btn-coop" class="btn big coop-btn">👥 <span class="grand">En ligne à 2 ou 3</span><span class="petit">À 2 ou 3</span></button>
         <button id="btn-tree" class="btn big">🌳 Compétences</button>
         <button id="btn-options" class="btn">⚙ Options</button>
       </div>
@@ -135,8 +136,8 @@
 
   <section id="scr-coop" class="screen overlay solid">
     <div class="panel wide coop">
-      <h2>👥 Coop en ligne</h2>
-      <p class="coop-intro">Jusqu'à trois joueurs, chacun sur son écran : deux héros parmi <b>le Rōnin</b>, <b>le Soldat</b>, <b>le Major</b> et <b>le Médium</b>, plus <b>l'Invocateur</b>. Un rôle sans joueur est tenu par l'IA. Chacun garde ses âmes et ses arbres. Si les deux héros tombent, la partie s'arrête.</p>
+      <h2>👥 En ligne, à 2 ou 3</h2>
+      <p class="coop-intro">Chacun joue sur son écran. À deux : les rôles que vous voulez. <b>À trois : deux héros et l'Invocateur</b>. Les héros se choisissent parmi <b>le Rōnin</b>, <b>le Soldat</b>, <b>le Major</b> et <b>le Médium</b>. Un rôle sans joueur est tenu par l'IA. Chacun garde ses âmes et ses arbres. Si les deux héros tombent, la partie s'arrête.</p>
       <button id="btn-coop-profile" class="profile-chip" title="Changer de partie">📁 Partie utilisée : <b id="coop-profile">Ma partie</b> <span>changer</span></button>
       <div id="coop-idle" class="coop-idle">
         <button id="btn-coop-host" class="btn primary big">Créer une partie</button>
@@ -149,6 +150,7 @@
       <div id="coop-room" class="coop-room" hidden>
         <div class="coop-code">Code du salon <b id="coop-code-show"></b></div>
         <div id="coop-share"><button id="btn-coop-copy" class="btn small">Copier le lien d'invitation</button></div>
+        <p id="coop-nombre" class="coop-nombre"></p>
         <div id="coop-roles" class="coop-roles"></div>
         <p id="coop-guest-tip" class="coop-astuce" hidden>Cliquez sur un rôle tenu par l'IA pour le prendre. L'hôte peut aussi échanger les rôles.</p>
         <div id="coop-host-ctl" class="coop-host-ctl">
@@ -189,6 +191,7 @@
       <button id="btn-resume" class="btn primary big">Reprendre</button>
       <button id="btn-pause-options" class="btn">⚙ Options</button>
       <button id="btn-quit" class="btn ghost">Abandonner (les âmes sont gardées)</button>
+      <button class="btn ghost quitter-appli">⏻ Quitter l'appli (la partie s'arrête)</button>
     </div>
   </section>
 
@@ -221,6 +224,14 @@
       <button id="btn-wipe" class="btn ghost danger">Effacer la progression</button>
     </div>
   </section>
+
+  <!-- Quitter l'appli : affiché seulement si le téléphone refuse de la fermer -->
+  <div id="sortie" hidden>
+    <div class="panel">
+      <p>Votre progression est enregistrée.<br>Pour sortir, <b>glissez vers le haut depuis le bas de l'écran</b> (deux fois si la barre du téléphone est cachée).</p>
+      <button id="btn-sortie-ok" class="btn primary">Revenir au jeu</button>
+    </div>
+  </div>
 
   <!-- Commandes tactiles -->
   <div id="touch">

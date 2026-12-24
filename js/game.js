@@ -77,7 +77,7 @@ function netHostTick(dt) {
   snapN++;
   const commun = {
     t: 's', run: R.seed, n: snapN, ts: R.t,
-    g: [r1(R.t), R.wave, R.phase === 'fight' ? 1 : 0, r1(R.breakT), r1(R.waveT), R.left, R.normalTotal, R.level, r1(R.xp), R.combo, r1(R.comboT), r1(R.furyT), R.kills, R.cleared],
+    g: [r1(R.t), R.wave, R.phase === 'fight' ? 1 : 0, r1(R.breakT), r1(R.waveT), R.left, R.normalTotal, R.level, r1(R.xp), R.combo, r1(R.comboT), r1(R.furyT), R.kills, R.cleared, R.surge || 0],
     p: R.players.map(packPlayer),
     tu: R.turrets.map(t => [Math.round(t.x), Math.round(t.y), Math.round(t.angle * 100) / 100, r1(t.t), r1(t.max), t.muzzle > 0 ? 1 : 0,
       t.shMax ? Math.ceil(t.sh / t.shMax * 100) : 0, t.shR || 0, t.shCoup > 0 ? 1 : 0]),
@@ -298,7 +298,7 @@ function applySnapshot(m) {
   snapshotClock(m.ts, m.zk || 1);
   const g = m.g;
   R.t = m.ts; R.wave = g[1]; R.phase = g[2] ? 'fight' : 'break'; R.breakT = g[3]; R.waveT = g[4]; R.left = g[5]; R.normalTotal = g[6];
-  R.level = Math.max(R.level, g[7]); R.dmgMult = levelDmg(R.level); R.xp = g[8]; R.combo = g[9]; R.comboBest = Math.max(R.comboBest, R.combo); R.comboT = g[10]; R.furyT = g[11]; R.kills = g[12];
+  R.level = Math.max(R.level, g[7]); R.dmgMult = levelDmg(R.level); R.xp = g[8]; R.combo = g[9]; R.comboBest = Math.max(R.comboBest, R.combo); R.comboT = g[10]; R.furyT = g[11]; R.kills = g[12]; R.surge = g[14] || 0;
   if (g[13] > R.cleared) { R.cleared = g[13]; hooks.onWaveClear && hooks.onWaveClear(R.cleared); }
 
   m.p.forEach((a, i) => {

@@ -3,6 +3,7 @@
 
 const SAVE_KEY = 'dernier-rempart-save-v1';
 const MAX_WAVES = 20;  // 4 niveaux de 5 vagues, un boss à la fin de chacun
+const RENFORTS_FIN = 2;  // dernière vague : deux renforts au plus, puis les brèches se referment (on nettoie la zone et on tue le boss)
 const DEG = Math.PI / 180;
 
 const pc = v => (v >= 0 ? '+' : '') + Math.round(v * 100) + ' %';

@@ -240,6 +240,7 @@ button { font-family: inherit; color: inherit; }
 .coop-roles .role span { font-size: 17px; font-weight: 800; }
 .coop-host-ctl { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; justify-content: center; color: var(--muted); }
 .coop-host-ctl select { background: #1d1a14; color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; font-size: 14px; }
+.coop-nombre { margin: 0; font-size: 14px; font-weight: 700; color: #9dffb6; text-align: center; }
 #coop-status { min-height: 1.3em; text-align: center; }
 .over-stats { grid-template-columns: repeat(3, 1fr); }
 
@@ -362,6 +363,7 @@ button { font-family: inherit; color: inherit; }
 }
 
 /* menus au téléphone (.touch : écran tactile ; .grand : précision qui n'a pas la place sur un petit écran) */
+.petit { display: none; }   /* version courte de .grand, sur petit écran */
 .reglages { display: contents; }
 #classe-choisie { display: none; }
 .touch .souris { display: none; }
@@ -369,8 +371,15 @@ button { font-family: inherit; color: inherit; }
 .touch .opt input[type=checkbox] { width: 24px; height: 24px; }
 .touch .btn.small, .touch .profile-chip, .touch select { min-height: 40px; }
 .touch .title .signature a { display: inline-block; padding: 8px 4px; }
+/* « Quitter » : seulement dans l'appli installée sur Android (classe .appli, ui.js) */
+.quitter-appli { display: none; }
+.appli.touch .quitter-appli { display: inline-block; }
+#sortie { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; background: rgba(5, 5, 4, 0.8); }
+#sortie[hidden] { display: none; }
+#sortie p { margin: 0; max-width: 320px; text-align: center; font-size: 15px; line-height: 1.5; }
 @media (max-width: 700px), (max-height: 500px) {
   .touch .grand { display: none; }
+  .touch .petit { display: inline; }
   /* menu : les classes en petites cases, « Jouer » toujours visible en bas */
   .touch .menu-wrap { flex-flow: row wrap; justify-content: center; gap: 10px 14px; padding: 12px calc(12px + env(safe-area-inset-right)) 14px calc(12px + env(safe-area-inset-left)); }
   .touch .title, .touch .totals, .touch .controls-help { width: 100%; text-align: center; }

@@ -263,13 +263,22 @@ function updateWaves(dt) {
     fx('banner', 'VAGUE ' + R.wave + ' NETTOYÉE', '+' + bonus + ' âmes · prochaine vague : ' + texteBreches() + ' (cibles blanches sur la carte)', 3);
     fx('sfx', 'clear');
     hooks.onWaveClear && hooks.onWaveClear(R.wave);
+  } else if (R.wave >= MAX_WAVES && (R.surge || 0) >= RENFORTS_FIN) {
+    // les derniers renforts ont le temps d'une vague pour sortir, puis les brèches se referment : ceux qui attendaient encore ne viendront pas
+    // (1 500 zombies au plus à la fois : sans cela, des milliers en attente sortaient encore un quart d'heure plus tard)
+    if (!R.finRenforts && (R.waveT <= 0 || allOut)) {
+      R.finRenforts = true; R.normalTotal = R.spawned; R.waveT = 0;
+      fx('banner', 'LES BRÈCHES SE REFERMENT', boss || R.bossesPending ? 'Plus personne n\'arrive : nettoyez la zone et abattez le Titan' : 'Plus personne n\'arrive : nettoyez la zone, la victoire est à vous', 4);
+      fx('sfx', 'clear');
+    }
   } else if (R.waveT <= 0 && R.wave >= MAX_WAVES) {
-    // dernière vague pas nettoyée à temps : la horde redouble au lieu de s'enliser (sinon la partie ne finirait jamais)
+    // dernière vague pas nettoyée à temps : la horde redouble, deux fois au plus (RENFORTS_FIN)
     R.surge = (R.surge || 0) + 1;
     for (const z of R.zombies) z.dmg *= 1.5;   // toute la horde, pas seulement les nouveaux venus
     R.normalTotal += Math.round(waveTotal(MAX_WAVES, R.players.filter(p => !p.gone).length) * 0.5);
     R.waveT = waveTimer(MAX_WAVES);
-    fx('banner', 'LA HORDE REDOUBLE', 'Les zombies frappent ' + Math.pow(1.5, R.surge).toFixed(1).replace('.', ',') + ' fois plus fort', 3);
+    fx('banner', R.surge < RENFORTS_FIN ? 'LA HORDE REDOUBLE' : 'DERNIERS RENFORTS',
+      'Les zombies frappent ' + Math.pow(1.5, R.surge).toFixed(1).replace('.', ',') + ' fois plus fort' + (R.surge < RENFORTS_FIN ? '' : ', mais ce sont les derniers'), 3);
   } else if (R.waveT <= 0 && R.wave < MAX_WAVES) {
     // trop lent : la marée suivante déferle par-dessus la précédente
     R.carry = Math.max(0, R.normalTotal - R.spawned);
@@ -1039,9 +1048,10 @@ function updateZombies(dt) {
           z.rugitT -= zdt;
           if (z.rugitT <= 0) {
             z.rugitT = enrage ? 6 : 9;
-            const n2 = Math.min(10, Math.max(0, ALIVE_CAP + 150 - R.zombies.length));
+            // brèches refermées : plus personne ne répond à son appel
+            const seul = !!R.finRenforts, n2 = seul ? 0 : Math.min(10, Math.max(0, ALIVE_CAP + 150 - R.zombies.length));
             for (let j = 0; j < n2; j++) { const a2 = j / n2 * TAU; const q = spawnZombie('runner', z.x + Math.cos(a2) * 90, z.y + Math.sin(a2) * 90); World.collide(q, q.r); }
-            fx('banner', 'LE TITAN RUGIT', enrage ? 'Il est enragé !' : 'Des coureurs accourent', 1.6);
+            fx('banner', 'LE TITAN RUGIT', enrage ? 'Il est enragé !' : seul ? 'Plus personne ne lui répond' : 'Des coureurs accourent', 1.6);
             fx('shake', 10);
           }
         }

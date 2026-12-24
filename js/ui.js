@@ -146,6 +146,8 @@ const UI = (() => {
     if (name === 'saves') renderSaves();
     if (name === 'compte') renderCompte();
     if (name === 'menu') compteChange();
+    // de retour au menu, on rend la barre du téléphone : le plein écran ne sert que pendant la partie
+    if (name === 'menu' && Game.touchMode && document.fullscreenElement) document.exitFullscreen().catch(() => {});
   }
 
   /* ---------------- Menu principal ---------------- */
@@ -337,6 +339,18 @@ const UI = (() => {
       .catch(() => {});
   }
 
+  // « Quitter l'appli » (appli installée sur Android) : on enregistre, on quitte le plein écran, puis on ferme.
+  // Si le téléphone refuse la fermeture, on dit comment sortir ; la partie en pause est toujours là.
+  async function quitterAppli() {
+    Save.save();
+    const attente = ms => new Promise(r => setTimeout(r, ms));
+    try { await Promise.race([Compte.envoyerMaintenant(), attente(1500)]); } catch (e) { /* hors ligne : la copie locale partira au prochain lancement */ }
+    if (document.fullscreenElement) await document.exitFullscreen().catch(() => {});
+    window.close();
+    await attente(600);
+    if (!document.hidden) $('#sortie').hidden = false;
+  }
+
   /* ---------------- Salon en ligne à trois ----------------
      Trois rôles : Rōnin, Soldat, Invocateur. Places : 0 = l'hôte, 1 et 2 = les invités. Un rôle sans joueur est tenu par l'IA
      (avec l'arbre de l'hôte pour ce rôle). Chaque joueur garde ses âmes et ses arbres. */
@@ -420,6 +434,9 @@ const UI = (() => {
     if (!inRoom) return;
     $('#coop-code-show').textContent = Net.code || '';
     const isHost = coop.role === 'host';
+    // deux héros et un Invocateur par partie : à trois joueurs, l'un d'eux tient donc toujours l'Invocateur (équilibrage voulu par Aurélien)
+    const nb = coop.roles ? ROLES.filter(r => typeof coop.roles[r] === 'number').length : 1;
+    $('#coop-nombre').textContent = nb >= 3 ? '3 joueurs sur 3 · l\'un de vous tient l\'Invocateur' : nb + ' joueur' + (nb > 1 ? 's' : '') + ' sur 3 · encore ' + (3 - nb) + ' place' + (nb < 2 ? 's' : '') + ', avec le même code';
     const box = $('#coop-roles');
     box.innerHTML = '';
     for (const r of ROLES) {
@@ -1075,7 +1092,7 @@ const UI = (() => {
     document.querySelectorAll('.tree-tab').forEach(t => t.addEventListener('click', () => { treeCls = t.dataset.cls; selected = null; renderTree(true); }));
     bindTreeView();
 
-    $('#btn-resume').addEventListener('click', () => Game.togglePause(false));
+    $('#btn-resume').addEventListener('click', () => { Game.togglePause(false); pleinEcran(); });   // le geste « retour » d'Android ou « Quitter » ont pu l'enlever
     $('#btn-pause-options').addEventListener('click', () => openOptions('pause'));
     $('#btn-quit').addEventListener('click', () => {
       const R = Game.R;
@@ -1086,6 +1103,11 @@ const UI = (() => {
       if (R.online) coopLeave(); // quitter une partie à deux ferme la liaison
       endGame(sum);
     });
+    // appli installée (pas un onglet) ; l'iPhone interdit à une appli web de se fermer, le bouton n'y servirait à rien
+    const installee = matchMedia('(display-mode: fullscreen), (display-mode: standalone), (display-mode: minimal-ui)').matches && navigator.standalone === undefined;
+    document.body.classList.toggle('appli', installee);
+    document.querySelectorAll('.quitter-appli').forEach(b => b.addEventListener('click', quitterAppli));
+    $('#btn-sortie-ok').addEventListener('click', () => { $('#sortie').hidden = true; });
     $('#btn-touch-pause').addEventListener('click', () => Game.togglePause(true));
     $('#btn-touch-pause').addEventListener('touchstart', e => { e.preventDefault(); Game.togglePause(true); }, { passive: false });
 
